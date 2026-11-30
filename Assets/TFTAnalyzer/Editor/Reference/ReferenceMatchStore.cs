@@ -176,6 +176,14 @@ namespace TFTAnalyzer.Editor.Reference
                         if (!same || (recovered.Count > 0 && session.Key == null)) return ReferenceSaveResult.KeyUnavailable;
                         session.Replace(recovered);
                     }
+                    else if (session.Key != null)
+                    {
+                        // A same-length replacement is invisible to the length check; the key bytes are not.
+                        var current = ReadKey();
+                        var same = current != null && Same(current, session.Key);
+                        if (current != null) Array.Clear(current, 0, current.Length);
+                        if (!same) return ReferenceSaveResult.KeyUnavailable;
+                    }
                     if (session.Key == null) session.SetKey(CreateKey());
                     var hash = MatchKey(session.Key, matchId);
                     if (session.Contains(hash)) return ReferenceSaveResult.Duplicate;

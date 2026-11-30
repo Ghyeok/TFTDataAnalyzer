@@ -405,6 +405,26 @@ namespace TFTAnalyzer.Tests.Reference
         }
 
         [Test]
+        public void SameLengthReplacementByAnotherWriterIsDetectedThroughTheKey()
+        {
+            Assert.That(SaveOnce("M1"), Is.EqualTo(ReferenceSaveResult.Saved));
+            var length = new FileInfo(RecordsPath).Length;
+            using (var session = _store.OpenSession())
+            {
+                var other = new ReferenceMatchStore(_paths);
+                Assert.That(other.DeleteAll(CancellationToken.None), Is.EqualTo(ReferenceDeleteResult.Deleted));
+                Assert.That(SaveOnce("X1", other), Is.EqualTo(ReferenceSaveResult.Saved));
+                Assert.That(new FileInfo(RecordsPath).Length, Is.EqualTo(length), "Precondition: the committed length did not change.");
+                var before = File.ReadAllBytes(RecordsPath);
+                Assert.That(session.Save(Record(), "M2", CancellationToken.None), Is.EqualTo(ReferenceSaveResult.KeyUnavailable));
+                Assert.That(File.ReadAllBytes(RecordsPath), Is.EqualTo(before), "Nothing is written with the stale key.");
+                File.Delete(KeyPath);
+                Assert.That(session.Save(Record(), "M3", CancellationToken.None), Is.EqualTo(ReferenceSaveResult.KeyUnavailable),
+                    "A key removed without a length change is detected as well.");
+            }
+        }
+
+        [Test]
         public void CancellationAfterADurableWriteIsSaved()
         {
             using (var cancellation = new CancellationTokenSource())
