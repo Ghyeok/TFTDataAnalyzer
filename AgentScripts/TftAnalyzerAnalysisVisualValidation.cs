@@ -264,10 +264,11 @@ public static class AnalysisScopedVisualValidation
         var cleanupFailure = "";
         var stage = "BeforeCreate";
         var sourceIsSynthetic = false;
+        var targetVisibility = new List<bool>();
         OfflineCollection.Calls = 0;
         var fake = new SyntheticAnalysis();
         var source = new NoReferenceStore();
-        using (var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20)))
+        using (var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(45)))
         {
             try
             {
@@ -318,10 +319,20 @@ public static class AnalysisScopedVisualValidation
                             if (state != "below-floor") await InvokeTask(model, "RefreshAsync");
                         }
                         await WaitIdle(model, deadline.Token);
-                        AlignTop(scroll, foldout);
+                        // Layout first, then align the state's target to the viewport top twice: the scroll range and
+                        // bounds are stale right after a foldout or content change.
                         window.Focus();
                         await Settle(window, id, name, deadline.Token);
-                        captures.Add(CaptureReference(window, width, state, source));
+                        for (var pass = 0; pass < 2; pass++)
+                        {
+                            AlignTop(scroll, ReferenceAlignTarget(root, state));
+                            window.Focus();
+                            await Settle(window, id, name, deadline.Token);
+                        }
+                        var targets = ReferenceVisibleTargets(root, state);
+                        var visible = targets.Length > 0 && targets.All(target => InViewport(scroll, target));
+                        targetVisibility.Add(visible);
+                        captures.Add(CaptureReference(window, width, state, source, scroll, targets, visible));
                     }
                     minimum.value = 100;
                 }
@@ -353,6 +364,7 @@ public static class AnalysisScopedVisualValidation
         var report = new
         {
             Passed = cleanupFailure == "" && failure == "" && captures.Count == 12 && sourceIsSynthetic &&
+                targetVisibility.Count == 12 && targetVisibility.All(value => value) &&
                 realTreeBefore == realTreeAfter && OfflineCollection.Calls == 0 && fake.LoadCalls == 0 &&
                 remaining == 0 && missing.Length == 0 && added.Length == 0 && restored &&
                 addedContainers.Length == 0 && missingContainers.Length == 0,
@@ -371,7 +383,8 @@ public static class AnalysisScopedVisualValidation
             BeforeContainerIds = beforeContainers, AfterContainerIds = afterContainers,
             AddedContainers = addedContainers, MissingContainers = missingContainers,
             OwnedWindowsRemaining = remaining, ExistingWindowsPreserved = missing.Length == 0,
-            OriginalFocusRestored = restored, PixelVisualReviewRequired = true, Captures = captures.ToArray()
+            OriginalFocusRestored = restored, AllTargetsVisible = targetVisibility.Count == 12 && targetVisibility.All(value => value),
+            PixelVisualReviewRequired = true, Captures = captures.ToArray()
         };
         File.WriteAllText(Path.Combine(Root, "analysis-reference-visual-final.json"), JsonConvert.SerializeObject(report, Formatting.Indented));
         return report;
@@ -407,7 +420,43 @@ public static class AnalysisScopedVisualValidation
         while ((bool)busy.GetValue(model)) await Task.Delay(50, token);
     }
 
-    private static object CaptureReference(TftDataAnalyzerWindow window, int width, string state, NoReferenceStore source)
+    /// <summary>The element aligned to the viewport top for each captured state.</summary>
+    private static VisualElement ReferenceAlignTarget(VisualElement root, string state)
+    {
+        if (state == "collapsed") return root.Q<Foldout>("reference-analysis");
+        if (state == "expanded-table" || state == "below-floor") return root.Q("reference-rows");
+        return root.Q<Label>("reference-status");
+    }
+
+    /// <summary>Elements that must lie inside the ScrollView viewport for the capture to show its state.</summary>
+    private static VisualElement[] ReferenceVisibleTargets(VisualElement root, string state)
+    {
+        var metrics = root.Q("reference-rows").Query<Label>("reference-row-metrics").ToList();
+        switch (state)
+        {
+            case "collapsed": return new VisualElement[] { root.Q<Foldout>("reference-analysis") };
+            // First row's metric line through the last row: average, Top4, win and interval lines all visible.
+            case "expanded-table":
+            case "below-floor": return metrics.Count == 0 ? new VisualElement[0] : new VisualElement[] { metrics.First(), metrics.Last() };
+            case "keyless":
+                return metrics.Count == 0 ? new VisualElement[] { root.Q<Label>("reference-status") }
+                    : new VisualElement[] { root.Q<Label>("reference-status"), metrics.First() };
+            default: return new VisualElement[] { root.Q<Label>("reference-status") };
+        }
+    }
+
+    /// <summary>Displayed, laid out and fully inside the ScrollView's content viewport (1px tolerance).</summary>
+    private static bool InViewport(ScrollView scroll, VisualElement target)
+    {
+        if (target == null || target.resolvedStyle.display == DisplayStyle.None) return false;
+        var viewport = scroll.contentViewport.worldBound;
+        var bounds = target.worldBound;
+        return bounds.height > 0 && bounds.yMin >= viewport.yMin - 1 && bounds.yMax <= viewport.yMax + 1 &&
+               bounds.xMin >= viewport.xMin - 1 && bounds.xMin < viewport.xMax;
+    }
+
+    private static object CaptureReference(TftDataAnalyzerWindow window, int width, string state, NoReferenceStore source,
+        ScrollView scroll, VisualElement[] targets, bool targetVisible)
     {
         var root = window.rootVisualElement;
         var foldout = root.Q<Foldout>("reference-analysis");
@@ -442,6 +491,9 @@ public static class AnalysisScopedVisualValidation
         return new
         {
             Path = path, Width = width, Height = height, State = state, SourceReads = source.Reads,
+            TargetVisible = targetVisible, TargetBounds = targets.Select(target => target?.worldBound.ToString()).ToArray(),
+            ViewportBounds = scroll.contentViewport.worldBound.ToString(), ScrollOffset = scroll.scrollOffset.ToString(),
+            ScrollMaximum = scroll.verticalScroller.highValue,
             Expanded = foldout.value, Status = status, Summary = summary, Rows = rows, Warnings = warnings,
             Names = root.Q<Label>("reference-names").text, FoldoutBounds = foldout.worldBound.ToString(),
             FooterText = footer.text, FooterBounds = footer.worldBound.ToString(), PixelVisualReviewRequired = true

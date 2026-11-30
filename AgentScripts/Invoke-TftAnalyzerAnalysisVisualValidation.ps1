@@ -26,7 +26,7 @@ $cleanupPath = Join-Path $outputRoot 'analysis-visual-fallback-cleanup.json'
 $validationFailure = $null
 
 try {
-    & $UnityPath command script run --project-path $projectRoot --file 'AgentScripts/TftAnalyzerAnalysisVisualValidation.cs' --entry $entry --timeout $(if ($Reference) { 30 } else { 15 }) --format json |
+    & $UnityPath command script run --project-path $projectRoot --file 'AgentScripts/TftAnalyzerAnalysisVisualValidation.cs' --entry $entry --timeout $(if ($Reference) { 60 } else { 15 }) --format json |
         Set-Content -LiteralPath $resultPath
     $commandExit = $LASTEXITCODE
     $report = if ($commandExit -eq 0) { Get-Content -LiteralPath $resultPath -Raw | ConvertFrom-Json }

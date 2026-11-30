@@ -64,6 +64,7 @@ public static class CollectionScopedVisualValidation
         var service = new OfflineStatus(quarantine, failures, reference);
         var referenceSource = new NoReferenceStore();
         var referenceSourceIsSynthetic = false;
+        var targetVisibility = new System.Collections.Generic.List<bool>();
         using (var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(quarantine || failures || details || reference ? 12 : 5)))
         {
             try
@@ -140,15 +141,29 @@ public static class CollectionScopedVisualValidation
                     await model.StartAsync(summary => summary.Contains("참고 기록 저장(패치 미확인, 확정 통계와 분리): 켜짐"));
                     if (!model.SaveReference || model.Progress.ReferenceSaved != 2 || model.Progress.ReferenceRejected != 3)
                         throw new InvalidOperationException("Synthetic reference run did not settle.");
+                    var resultLine = owned.rootVisualElement.Q<Label>("collection-reference-counts");
                     foreach (var width in new[] { 940, 500 })
                     {
                         owned.position = new Rect(80, 80, width, 700);
                         owned.Focus(); owned.Repaint();
                         await Task.Delay(250, deadline.Token);
-                        owned.rootVisualElement.Q<ScrollView>("collection-scroll").ScrollTo(toggle);
+                        var scroll = owned.rootVisualElement.Q<ScrollView>("collection-scroll");
+                        scroll.ScrollTo(toggle);
                         await Task.Delay(250, deadline.Token);
                         stage="Reference-" + width;
-                        captures.Add(Capture(owned, root, "reference"));
+                        captures.Add(Capture(owned, root, "reference", targetVisibility));
+                        if (width == 500)
+                        {
+                            // The narrow layout pushes the result line below the checkbox capture; align it separately.
+                            for (var pass = 0; pass < 2; pass++)
+                            {
+                                AlignTop(scroll, resultLine);
+                                owned.Focus(); owned.Repaint();
+                                await Task.Delay(250, deadline.Token);
+                            }
+                            stage="ReferenceResult-" + width;
+                            captures.Add(Capture(owned, root, "reference-result", targetVisibility));
+                        }
                     }
                 }
                 else if (quarantine || failures)
@@ -212,6 +227,7 @@ public static class CollectionScopedVisualValidation
         var report = new {
             Passed = !leaked && preserved && restored && addedContainers.Length==0 && missingContainers.Length==0 &&
                 (failBeforeShow || failAfterOpen || (referenceSourceIsSynthetic && referenceSource.Reads==0)) &&
+                (!reference || (captures.Count==3 && targetVisibility.Count==3 && targetVisibility.All(value => value))) &&
                 (failAfterOpen ? failure == "ExpectedFailure" : failure == ""),
             Failure = failure, Stage=stage, OfflineCredentials=true, BeforeIds=beforeIds, OwnedIds=new[] {ownedId}, AfterIds=afterIds,
             BeforeContainerIds=beforeContainerIds,AfterContainerIds=afterContainerIds,
@@ -220,7 +236,8 @@ public static class CollectionScopedVisualValidation
             Captures=captures.ToArray(), QuarantineMode=quarantine, FailureReasonsMode=failures, ReferenceOptionMode=reference,
             SyntheticCollectionCalls=service.Calls, ActualApiCalls=0,
             ReferenceSourceIsSynthetic=referenceSourceIsSynthetic, ReferenceSourceReads=referenceSource.Reads,
-            ReferenceSourceDeletes=referenceSource.Deletes
+            ReferenceSourceDeletes=referenceSource.Deletes,
+            AllTargetsVisible=targetVisibility.All(value => value), TargetVisibilityChecks=targetVisibility.Count
         };
         var reportName=failBeforeShow ? "collection-visual-initialization-failure-cleanup.json" :
             failAfterOpen ? "collection-visual-failure-cleanup.json" : quarantine ? "collection-quarantine-visual-final.json" :
@@ -239,8 +256,25 @@ public static class CollectionScopedVisualValidation
         finally { if (owned!=null) UnityEngine.Object.DestroyImmediate(owned); }
     }
 
+    /// <summary>Aligns the target's top with the viewport top; ScrollTo only makes it minimally visible.</summary>
+    private static void AlignTop(ScrollView scroll, VisualElement target)
+    {
+        var desired = scroll.scrollOffset.y + target.worldBound.yMin - scroll.contentViewport.worldBound.yMin;
+        scroll.scrollOffset = new Vector2(0, Mathf.Clamp(desired, 0, scroll.verticalScroller.highValue));
+    }
+
+    /// <summary>Displayed, laid out and fully inside the ScrollView's content viewport (1px tolerance).</summary>
+    private static bool InViewport(ScrollView scroll, VisualElement target)
+    {
+        if (target == null || target.resolvedStyle.display == DisplayStyle.None) return false;
+        var viewport = scroll.contentViewport.worldBound;
+        var bounds = target.worldBound;
+        return bounds.height > 0 && bounds.yMin >= viewport.yMin - 1 && bounds.yMax <= viewport.yMax + 1;
+    }
+
     /// <summary>Saves current window pixels and checks catalog text plus visibility of the requested diagnostic labels.</summary>
-    private static object Capture(TftDataAnalyzerWindow window, string root, string scenario=null)
+    private static object Capture(TftDataAnalyzerWindow window, string root, string scenario=null,
+        System.Collections.Generic.List<bool> visibility=null)
     {
         var rect=window.position;
         var width=(int)rect.width;
@@ -257,10 +291,20 @@ public static class CollectionScopedVisualValidation
             image.Apply();
             var path=Path.Combine(root, "collection-window-"+width+
                 (scenario==null ? "" : scenario=="reasons" ? "-failure-reasons" : scenario=="details" ? "-incomplete-details" :
-                 scenario=="reference" ? "-reference-option" : "-quarantine-"+scenario)+".png");
+                 scenario=="reference" ? "-reference-option" : scenario=="reference-result" ? "-reference-result" :
+                 "-quarantine-"+scenario)+".png");
             File.WriteAllBytes(path,image.EncodeToPNG());
             var footer=window.rootVisualElement.Q<Label>("historical-data-disclaimer");
             var scroll=window.rootVisualElement.Q<ScrollView>("collection-scroll");
+            // Reference captures record whether their target lies inside the ScrollView viewport.
+            var targetElements=scenario=="reference" ? new VisualElement[] {
+                    window.rootVisualElement.Q<Toggle>("collection-save-reference"),
+                    window.rootVisualElement.Q<Label>("collection-reference-guidance") } :
+                scenario=="reference-result" ? new VisualElement[] { window.rootVisualElement.Q<Label>("collection-reference-counts") } :
+                new VisualElement[0];
+            bool? targetVisible=targetElements.Length==0 ? (bool?)null : targetElements.All(element => InViewport(scroll, element));
+            var targetBounds=targetElements.Select(element => element==null ? null : element.worldBound.ToString()).ToArray();
+            if (visibility!=null && targetVisible.HasValue) visibility.Add(targetVisible.Value);
             var catalogText=window.rootVisualElement.Q<Label>("collection-catalog").text;
             if (!catalogText.Contains("원본 게임 버전"))
                 throw new InvalidOperationException("The selected catalog was not rendered.");
@@ -273,6 +317,12 @@ public static class CollectionScopedVisualValidation
                     if (!reasons.text.Contains(expected)) throw new InvalidOperationException("Failure category was not rendered.");
                 if (reasons.worldBound.yMin<0 || reasons.worldBound.yMax>height)
                     throw new InvalidOperationException("Failure categories were not visible.");
+            }
+            else if (scenario=="reference-result")
+            {
+                var line=window.rootVisualElement.Q<Label>("collection-reference-counts");
+                if (!line.text.Contains("저장 2") || !line.text.Contains("reference_augments_present 3"))
+                    throw new InvalidOperationException("Reference result line was not rendered.");
             }
             else if (scenario=="reference")
             {
@@ -294,6 +344,8 @@ public static class CollectionScopedVisualValidation
                 CatalogLabel=catalogText,
                 QuarantineLabel=diagnostic.text, QuarantineBounds=diagnostic.worldBound.ToString(),
                 FailureReasonsLabel=reasons.text, FailureReasonsBounds=reasons.worldBound.ToString(),
+                TargetVisible=targetVisible, TargetBounds=targetBounds,
+                ViewportBounds=scroll.contentViewport.worldBound.ToString(), ScrollOffset=scroll.scrollOffset.ToString(),
                 ReferenceOption=window.rootVisualElement.Q<Toggle>("collection-save-reference").value,
                 ReferenceLine=window.rootVisualElement.Q<Label>("collection-reference-counts").text,
                 ReferenceLineBounds=window.rootVisualElement.Q<Label>("collection-reference-counts").worldBound.ToString(),
