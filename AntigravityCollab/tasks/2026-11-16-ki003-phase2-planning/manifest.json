@@ -1,0 +1,26 @@
+{
+  "taskId": "2026-11-16-ki003-phase2-planning",
+  "files": [
+    {
+      "copy": "inputs/code-contract-facts.md",
+      "sha256": "2b198828b94b75ab6b561e61e992671c0189b36e3069fad7405dc805abb751f6"
+    },
+    {
+      "copy": "inputs/incomplete-match-records.md",
+      "sha256": "bcda786f2fd9e9a3b2ff61a44ec63d9fd9a3a1f843562330581fb01072fd7937"
+    },
+    {
+      "copy": "inputs/phase1-results-and-entry-conditions.md",
+      "sha256": "62586768422a138d3719f6264a3b44c322d794b65f71bf017a3adfd482ed6f49"
+    },
+    {
+      "copy": "inputs/phase2-planning-draft.md",
+      "sha256": "2f92164dff2c6eb42823c1b771c1a89520c4a8e8e57ac5f5e90912e1499d000e"
+    },
+    {
+      "copy": "inputs/storage-support-options.md",
+      "sha256": "8d3182772d8b27d3385b96737d67047f07e6d0570853aa35073cc4c0e2991322"
+    }
+  ],
+  "inputDigest": "c49fdbea20c043831c095e73ea191c04cc38262743d68762cd402b8e2b61bc52"
+}
