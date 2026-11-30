@@ -237,6 +237,31 @@ namespace TFTAnalyzer.Tests.Reference
         }
 
         [Test]
+        public async Task CollapsingDuringADeletionMakesTheNextExpansionReadAgain()
+        {
+            await ExpandAsync();
+            using (var release = new ManualResetEventSlim(false))
+            {
+                _source.DeleteGate = release;
+                var deleting = _vm.DeleteAllAsync(text => true);
+                var deadline = DateTime.UtcNow.AddSeconds(5);
+                while (Volatile.Read(ref _source.Deletes) == 0)
+                {
+                    Assert.That(DateTime.UtcNow, Is.LessThan(deadline), "The deletion did not start.");
+                    await Task.Delay(10);
+                }
+                _vm.SetExpanded(false);
+                release.Set();
+                await deleting;
+            }
+            Assert.That(_source.Reads, Is.EqualTo(1), "A collapsed section does not read after the deletion.");
+            _vm.SetExpanded(true);
+            Assert.That(_vm.Pending, Is.Not.Null);
+            await _vm.Pending;
+            Assert.That(_source.Reads, Is.EqualTo(2), "The deleted records are not shown from the stale result.");
+        }
+
+        [Test]
         public async Task DeleteNeverWaitsForABusyGate()
         {
             await ExpandAsync();

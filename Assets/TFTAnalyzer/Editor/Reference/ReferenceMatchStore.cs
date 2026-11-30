@@ -92,7 +92,9 @@ namespace TFTAnalyzer.Editor.Reference
                     if (recovered == null) return new ReferenceWriteSession(this, ReferenceSaveResult.Corrupt, null, null);
                     var key = ReadKey();
                     if (recovered.Count > 0 && key == null) return new ReferenceWriteSession(this, ReferenceSaveResult.KeyUnavailable, null, null);
-                    return new ReferenceWriteSession(this, null, recovered, key);
+                    var session = new ReferenceWriteSession(this, null, recovered, key);
+                    session.Generation = ReadGeneration();
+                    return session;
                 }
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
@@ -123,9 +125,10 @@ namespace TFTAnalyzer.Editor.Reference
         }
 
         /// <summary>
-        /// Deletes records, then key, then releases and removes the lock and empty directory. Works in corrupt and
-        /// keyless states; a failed record deletion keeps the key so the store is never left key-only blocked.
-        /// A cleanup failure after the records are gone is <see cref="ReferenceDeleteResult.DeletedWithCleanupFailure"/>.
+        /// Deletes records, then the key and its temporary file. The lock file and directory stay, so a concurrent saver
+        /// that already saw the directory can still take the lock. Works in corrupt and keyless states; a failed record
+        /// deletion keeps the key so the store is never left key-only blocked. A key or temporary-file failure after the
+        /// records are gone is <see cref="ReferenceDeleteResult.DeletedWithCleanupFailure"/>.
         /// </summary>
         internal ReferenceDeleteResult DeleteAll(CancellationToken token)
         {
@@ -147,13 +150,6 @@ namespace TFTAnalyzer.Editor.Reference
                     }
                     catch { return ReferenceDeleteResult.DeletedWithCleanupFailure; }
                 }
-                try
-                {
-                    AnalyzerStorePaths.RejectReparsePoints(LockPath);
-                    File.Delete(LockPath);
-                    if (Directory.GetFileSystemEntries(DirectoryPath).Length == 0) Directory.Delete(DirectoryPath);
-                }
-                catch { return ReferenceDeleteResult.DeletedWithCleanupFailure; }
                 return ReferenceDeleteResult.Deleted;
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
@@ -174,11 +170,10 @@ namespace TFTAnalyzer.Editor.Reference
                 using (var lease = Lease())
                 {
                     if (lease == null) return ReferenceSaveResult.Unavailable;
-                    AnalyzerStorePaths.RejectReparsePoints(RecordsPath);
-                    var actual = File.Exists(RecordsPath) ? new FileInfo(RecordsPath).Length : 0;
-                    if (actual != session.Committed)
+                    // Another writer, a replacement of equal length or a leftover tail all change the generation.
+                    if (!ReadGeneration().Equals(session.Generation))
                     {
-                        // Another writer or a leftover tail: recover again and never continue with a stale key.
+                        // Recover again before the duplicate check and never continue with a stale key.
                         var recovered = Recover(true, false, token);
                         if (recovered == null) return ReferenceSaveResult.Corrupt;
                         var current = ReadKey();
@@ -195,6 +190,7 @@ namespace TFTAnalyzer.Editor.Reference
                             if (!same || (recovered.Count > 0 && session.Key == null)) return ReferenceSaveResult.KeyUnavailable;
                             session.Replace(recovered);
                         }
+                        session.Generation = ReadGeneration();
                     }
                     else if (session.Key != null)
                     {
@@ -229,6 +225,8 @@ namespace TFTAnalyzer.Editor.Reference
                     }
                     // Durable from here: a later cancellation still counts as saved.
                     session.Add(hash, bytes.Length);
+                    // An unreadable generation only forces a recovery before the next save; the write itself succeeded.
+                    try { session.Generation = ReadGeneration(); } catch { session.Generation = FileGeneration.Unknown; }
                     return ReferenceSaveResult.Saved;
                 }
             }
@@ -339,6 +337,38 @@ namespace TFTAnalyzer.Editor.Reference
             return result;
         }
 
+        /// <summary>
+        /// Records-file generation: length, last write time and a digest of the last complete line (plus any tail).
+        /// Creation time is not used because Windows file tunneling can restore it for a recreated file.
+        /// </summary>
+        private FileGeneration ReadGeneration()
+        {
+            AnalyzerStorePaths.RejectReparsePoints(RecordsPath);
+            if (!File.Exists(RecordsPath)) return FileGeneration.Absent;
+            long length;
+            byte[] window;
+            using (var file = new FileStream(RecordsPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                length = file.Length;
+                // One record line (at most 64KiB plus newline) and one tail (at most 64KiB) fit in this window.
+                window = new byte[(int)Math.Min(length, 2L * MaxTailBytes + 2)];
+                file.Position = length - window.Length;
+                var read = 0;
+                while (read < window.Length)
+                {
+                    var size = file.Read(window, read, window.Length - read);
+                    if (size == 0) throw new IOException("reference_store_failed");
+                    read += size;
+                }
+            }
+            var last = Array.LastIndexOf(window, (byte)'\n');
+            var start = last <= 0 ? 0 : Array.LastIndexOf(window, (byte)'\n', last - 1) + 1;
+            string digest;
+            using (var sha = SHA256.Create())
+                digest = Convert.ToBase64String(sha.ComputeHash(window, start, window.Length - start));
+            return new FileGeneration(length, File.GetLastWriteTimeUtc(RecordsPath).Ticks, digest);
+        }
+
         private static bool Same(byte[] left, byte[] right)
         {
             if (left.Length != right.Length) return false;
@@ -356,6 +386,21 @@ namespace TFTAnalyzer.Editor.Reference
         }
     }
 
+    /// <summary>Identity of one state of the records file as seen under the lock.</summary>
+    internal struct FileGeneration : IEquatable<FileGeneration>
+    {
+        internal static readonly FileGeneration Absent = new FileGeneration(0, 0, null);
+        /// <summary>Never equal to a real generation; forces a recovery before the next save.</summary>
+        internal static readonly FileGeneration Unknown = new FileGeneration(-1, -1, null);
+        private readonly long _length, _writeTicks;
+        private readonly string _lastLine;
+        internal FileGeneration(long length, long writeTicks, string lastLine) { _length = length; _writeTicks = writeTicks; _lastLine = lastLine; }
+        public bool Equals(FileGeneration other) => _length >= 0 && _length == other._length && _writeTicks == other._writeTicks &&
+            string.Equals(_lastLine, other._lastLine, StringComparison.Ordinal);
+        public override bool Equals(object obj) => obj is FileGeneration other && Equals(other);
+        public override int GetHashCode() => _length.GetHashCode() ^ _writeTicks.GetHashCode();
+    }
+
     /// <summary>
     /// In-memory write state for one collection run: key set, count, committed length and key bytes. It holds no
     /// file handle; Dispose clears the key bytes.
@@ -368,6 +413,8 @@ namespace TFTAnalyzer.Editor.Reference
         internal ReferenceSaveResult? Status { get; }
         internal bool Tainted { get; private set; }
         internal long Committed { get; private set; }
+        /// <summary>The records-file generation after this session's last recovery or commit.</summary>
+        internal FileGeneration Generation { get; set; } = FileGeneration.Absent;
         internal int Count => _keys?.Count ?? 0;
         internal byte[] Key { get; private set; }
         internal bool HasKeyMaterial => Key != null;

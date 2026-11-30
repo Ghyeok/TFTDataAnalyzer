@@ -96,6 +96,8 @@ namespace TFTAnalyzer.Tests.Reference
         internal ReferenceDeleteResult DeleteResult = ReferenceDeleteResult.Deleted;
         internal Editor.UI.AnalyzerStoreOperations Gate;
         internal bool? GateHeldDuringRead, GateHeldDuringDelete;
+        /// <summary>When set, DeleteAll blocks (on its worker thread) until the event is set.</summary>
+        internal ManualResetEventSlim DeleteGate;
 
         public ReferenceReadResult Read(CancellationToken token)
         {
@@ -108,6 +110,7 @@ namespace TFTAnalyzer.Tests.Reference
         {
             Interlocked.Increment(ref Deletes);
             GateHeldDuringDelete = Gate?.IsHeld;
+            DeleteGate?.Wait(TimeSpan.FromSeconds(10));
             return DeleteResult;
         }
     }

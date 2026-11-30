@@ -520,7 +520,45 @@ namespace TFTAnalyzer.Tests.Reference
             Assert.That(File.Exists(RecordsPath), Is.False, "The records themselves are gone.");
             Assert.That(_store.ReadAll(CancellationToken.None).Status, Is.EqualTo(ReferenceReadStatus.Empty));
             Assert.That(_store.DeleteAll(CancellationToken.None), Is.EqualTo(ReferenceDeleteResult.Deleted));
-            Assert.That(Directory.Exists(Dir), Is.False);
+            Assert.That(File.Exists(KeyPath), Is.False);
+        }
+
+        [Test]
+        public void DeletingAStoreThatNeverExistedCreatesNothing()
+        {
+            Assert.That(_store.DeleteAll(CancellationToken.None), Is.EqualTo(ReferenceDeleteResult.Deleted));
+            Assert.That(Directory.Exists(_paths.RootDirectory), Is.False);
+        }
+
+        [Test]
+        public void ExternalSameLengthReplacementWithTheSameKeyIsRecoveredBeforeTheDuplicateCheck()
+        {
+            Assert.That(SaveOnce("M1"), Is.EqualTo(ReferenceSaveResult.Saved));
+            var key = File.ReadAllBytes(KeyPath);
+            using (var first = _store.OpenSession())
+            {
+                Assert.That(first.Save(Record(), "M1", CancellationToken.None), Is.EqualTo(ReferenceSaveResult.Duplicate));
+                // Another writer deletes everything but cannot delete the key; a new session adopts it and writes M2.
+                var other = new ReferenceMatchStore(_paths);
+                using (new FileStream(KeyPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+                    Assert.That(other.DeleteAll(CancellationToken.None), Is.EqualTo(ReferenceDeleteResult.DeletedWithCleanupFailure));
+                var lengthBefore = 0L;
+                using (var second = other.OpenSession())
+                    Assert.That(second.Save(Record(), "M2", CancellationToken.None), Is.EqualTo(ReferenceSaveResult.Saved));
+                Assert.That(File.ReadAllBytes(KeyPath), Is.EqualTo(key), "Precondition: the same key was adopted.");
+                lengthBefore = new FileInfo(RecordsPath).Length;
+                Assert.That(File.ReadAllLines(RecordsPath), Has.Length.EqualTo(1), "Precondition: one line of the same length as before.");
+                Assert.That(first.Save(Record(), "M2", CancellationToken.None), Is.EqualTo(ReferenceSaveResult.Duplicate),
+                    "The session notices the replaced file and recovers before checking duplicates.");
+                Assert.That(new FileInfo(RecordsPath).Length, Is.EqualTo(lengthBefore));
+                Assert.That(first.Save(Record(), "M1", CancellationToken.None), Is.EqualTo(ReferenceSaveResult.Saved),
+                    "M1 was deleted by the other writer, so it is new again.");
+                Assert.That(first.Save(Record(), "M1", CancellationToken.None), Is.EqualTo(ReferenceSaveResult.Duplicate),
+                    "An unchanged file keeps rejecting duplicates.");
+            }
+            var read = _store.ReadAll(CancellationToken.None);
+            Assert.That(read.Status, Is.EqualTo(ReferenceReadStatus.Ready), "No duplicate key line was written.");
+            Assert.That(read.Records, Has.Count.EqualTo(2));
         }
 
         [Test]
@@ -574,8 +612,10 @@ namespace TFTAnalyzer.Tests.Reference
             if (state == "corrupt") File.AppendAllText(RecordsPath, "broken\n");
             if (state == "keyless") File.Delete(KeyPath);
             Assert.That(_store.DeleteAll(CancellationToken.None), Is.EqualTo(ReferenceDeleteResult.Deleted));
-            Assert.That(Directory.Exists(Dir), Is.False);
-            Assert.That(_store.DeleteAll(CancellationToken.None), Is.EqualTo(ReferenceDeleteResult.Deleted), "Deleting an absent store is a no-op.");
+            Assert.That(File.Exists(RecordsPath) || File.Exists(KeyPath) || File.Exists(TempKeyPath), Is.False);
+            Assert.That(Directory.Exists(Dir) && File.Exists(LockPath), Is.True,
+                "The lock file and directory stay so a concurrent saver that already saw the directory can still lock.");
+            Assert.That(_store.DeleteAll(CancellationToken.None), Is.EqualTo(ReferenceDeleteResult.Deleted), "Deleting an empty store is a no-op.");
             Assert.That(SaveOnce("M1"), Is.EqualTo(ReferenceSaveResult.Saved), "A fresh key is created after deletion.");
         }
 
