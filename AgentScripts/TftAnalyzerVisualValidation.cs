@@ -62,6 +62,8 @@ public static class CollectionScopedVisualValidation
         var root = Path.Combine(Path.GetDirectoryName(Application.dataPath), "Library/TftAnalyzerValidation");
         var ownershipPath = Path.Combine(root, "collection-visual-owned.json");
         var service = new OfflineStatus(quarantine, failures, reference);
+        var referenceSource = new NoReferenceStore();
+        var referenceSourceIsSynthetic = false;
         using (var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(quarantine || failures || details || reference ? 12 : 5)))
         {
             try
@@ -72,6 +74,9 @@ public static class CollectionScopedVisualValidation
                 File.WriteAllText(ownershipPath, JsonConvert.SerializeObject(new { Id=ownedId, Name=owned.name }));
                 typeof(TftDataAnalyzerWindow).GetField("_collection", BindingFlags.NonPublic | BindingFlags.Instance)
                     .SetValue(owned, new CollectionViewModel(service));
+                // The window builds its reference model from this synthetic source; no ReferenceStoreSource is created.
+                typeof(TftDataAnalyzerWindow).GetField("_referenceSource", BindingFlags.NonPublic | BindingFlags.Instance)
+                    .SetValue(owned, referenceSource);
                 owned.titleContent = new GUIContent("TFT Data Analyzer");
                 if (failBeforeShow) throw new InvalidOperationException("Expected initialization cleanup probe.");
                 owned.Show();
@@ -81,6 +86,10 @@ public static class CollectionScopedVisualValidation
                 owned.Focus();
                 await Task.Delay(200, deadline.Token);
                 owned.CreateGUI();
+                var referenceModel=typeof(TftDataAnalyzerWindow).GetField("_reference",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(owned);
+                referenceSourceIsSynthetic=referenceModel!=null && ReferenceEquals(referenceModel.GetType()
+                    .GetField("_source",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(referenceModel),referenceSource);
+                if (!referenceSourceIsSynthetic) throw new InvalidOperationException("Reference source was not injected.");
                 stage="SelectingVerifiedCatalog";
                 // UI input events are covered by the real-event tests; this command only verifies rendering.
                 var data=(DataManagerViewModel)typeof(TftDataAnalyzerWindow)
@@ -202,13 +211,16 @@ public static class CollectionScopedVisualValidation
         var restored = previousFocus == null || EditorWindow.focusedWindow == previousFocus;
         var report = new {
             Passed = !leaked && preserved && restored && addedContainers.Length==0 && missingContainers.Length==0 &&
+                (failBeforeShow || failAfterOpen || (referenceSourceIsSynthetic && referenceSource.Reads==0)) &&
                 (failAfterOpen ? failure == "ExpectedFailure" : failure == ""),
             Failure = failure, Stage=stage, OfflineCredentials=true, BeforeIds=beforeIds, OwnedIds=new[] {ownedId}, AfterIds=afterIds,
             BeforeContainerIds=beforeContainerIds,AfterContainerIds=afterContainerIds,
             AddedContainers=addedContainers,MissingContainers=missingContainers,
             OwnedWindowsRemaining=leaked ? 1 : 0, ExistingWindowsPreserved=preserved, OriginalFocusRestored=restored,
             Captures=captures.ToArray(), QuarantineMode=quarantine, FailureReasonsMode=failures, ReferenceOptionMode=reference,
-            SyntheticCollectionCalls=service.Calls, ActualApiCalls=0
+            SyntheticCollectionCalls=service.Calls, ActualApiCalls=0,
+            ReferenceSourceIsSynthetic=referenceSourceIsSynthetic, ReferenceSourceReads=referenceSource.Reads,
+            ReferenceSourceDeletes=referenceSource.Deletes
         };
         var reportName=failBeforeShow ? "collection-visual-initialization-failure-cleanup.json" :
             failAfterOpen ? "collection-visual-failure-cleanup.json" : quarantine ? "collection-quarantine-visual-final.json" :
@@ -289,6 +301,16 @@ public static class CollectionScopedVisualValidation
                 FooterVisible=footer.worldBound.yMax<=height };
         }
         finally { UnityEngine.Object.DestroyImmediate(image); }
+    }
+
+    /// <summary>Synthetic reference source for the window; the collection tab never expands the reference section.</summary>
+    private sealed class NoReferenceStore : IReferenceSource
+    {
+        internal int Reads, Deletes;
+        public ReferenceReadResult Read(CancellationToken token)
+        { Reads++; throw new InvalidOperationException("Collection visual validation never reads reference records."); }
+        public ReferenceDeleteResult DeleteAll(CancellationToken token)
+        { Deletes++; throw new InvalidOperationException("Collection visual validation never deletes reference records."); }
     }
 
     private sealed class OfflineStatus : ICollectionService

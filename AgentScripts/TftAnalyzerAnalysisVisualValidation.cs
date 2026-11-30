@@ -301,6 +301,7 @@ public static class AnalysisScopedVisualValidation
                 foreach (var width in new[] { 940, 500 })
                 {
                     window.position = new Rect(80, 80, width, 700);
+                    window.Focus();
                     var root = window.rootVisualElement;
                     var foldout = root.Q<Foldout>("reference-analysis");
                     var scroll = root.Q<ScrollView>("analysis-scroll");
@@ -318,6 +319,7 @@ public static class AnalysisScopedVisualValidation
                         }
                         await WaitIdle(model, deadline.Token);
                         AlignTop(scroll, foldout);
+                        window.Focus();
                         await Settle(window, id, name, deadline.Token);
                         captures.Add(CaptureReference(window, width, state, source));
                     }
@@ -355,11 +357,14 @@ public static class AnalysisScopedVisualValidation
                 remaining == 0 && missing.Length == 0 && added.Length == 0 && restored &&
                 addedContainers.Length == 0 && missingContainers.Length == 0,
             Failure = failure, CleanupFailure = cleanupFailure, Stage = stage,
-            SyntheticDataOnly = true, NoReferenceStore = true, SourceIsSynthetic = sourceIsSynthetic,
-            SyntheticSourceReads = source.Reads, SyntheticSourceDeletes = source.Deletes,
-            // Evidence that the real Library reference store was not opened or changed: metadata-only listing, never read.
-            RealReferenceTreeBefore = realTreeBefore, RealReferenceTreeAfter = realTreeAfter,
-            RealReferenceTreeUnchanged = realTreeBefore == realTreeAfter,
+            SyntheticDataOnly = true, NoReferenceStore = true,
+            // "Not opened" evidence: the window's reference model holds the injected synthetic source (no
+            // ReferenceStoreSource was built) and every read/delete went to that source.
+            SourceIsSynthetic = sourceIsSynthetic, SyntheticSourceReads = source.Reads, SyntheticSourceDeletes = source.Deletes,
+            RealStoreNotOpenedEvidence = "SourceIsSynthetic and SyntheticSourceReads",
+            // "Not changed" evidence only: a metadata listing (names, sizes, write times) cannot prove a file was not opened.
+            RealReferenceStoreMetadataBefore = realTreeBefore, RealReferenceStoreMetadataAfter = realTreeAfter,
+            RealReferenceStoreUnchanged = realTreeBefore == realTreeAfter,
             LoadCalls = fake.LoadCalls, CollectionCalls = OfflineCollection.Calls,
             BeforeIds = before, OwnedIds = new[] { id }, AfterIds = after,
             AddedWindowIds = added, MissingWindowIds = missing,
@@ -372,7 +377,10 @@ public static class AnalysisScopedVisualValidation
         return report;
     }
 
-    /// <summary>Names, sizes and write times only; never opens a file. "absent" when the directory does not exist.</summary>
+    /// <summary>
+    /// Names, sizes and write times only, for "no change" evidence; it does not prove the store was not opened.
+    /// "absent" when the directory does not exist.
+    /// </summary>
     private static string MetadataTree(string directory)
     {
         if (!Directory.Exists(directory)) return "absent";
