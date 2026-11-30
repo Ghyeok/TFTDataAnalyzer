@@ -474,14 +474,36 @@ namespace TFTAnalyzer.Tests.Reference
         }
 
         [Test]
-        public void RecoveredRecordsWithAKeyTheSessionNeverHadStayKeyUnavailable()
+        public void KeylessSessionAdoptsTheValidKeyOfRecordsWrittenMeanwhile()
         {
             using (var session = _store.OpenSession())
             {
+                Assert.That(session.HasKeyMaterial, Is.False, "Precondition: no directory, no key.");
                 Assert.That(SaveOnce("OTHER", new ReferenceMatchStore(_paths)), Is.EqualTo(ReferenceSaveResult.Saved));
+                var key = File.ReadAllBytes(KeyPath);
+                Assert.That(session.Save(Record(), "M1", CancellationToken.None), Is.EqualTo(ReferenceSaveResult.Saved),
+                    "Records with a valid key are allowed (key table row 2); the run is not latched.");
+                Assert.That(session.Save(Record(), "OTHER", CancellationToken.None), Is.EqualTo(ReferenceSaveResult.Duplicate),
+                    "The adopted key deduplicates the other writer's match.");
+                Assert.That(session.Save(Record(), "M1", CancellationToken.None), Is.EqualTo(ReferenceSaveResult.Duplicate));
+                Assert.That(File.ReadAllBytes(KeyPath), Is.EqualTo(key));
+            }
+            var read = _store.ReadAll(CancellationToken.None);
+            Assert.That(read.Status, Is.EqualTo(ReferenceReadStatus.Ready));
+            Assert.That(read.Records, Has.Count.EqualTo(2));
+        }
+
+        [Test]
+        public void SessionWithAKeyStillRefusesRecordsWrittenUnderAnotherKey()
+        {
+            Assert.That(SaveOnce("M1"), Is.EqualTo(ReferenceSaveResult.Saved));
+            using (var session = _store.OpenSession())
+            {
+                var other = new ReferenceMatchStore(_paths);
+                Assert.That(other.DeleteAll(CancellationToken.None), Is.EqualTo(ReferenceDeleteResult.Deleted));
+                Assert.That(SaveOnce("X1", other), Is.EqualTo(ReferenceSaveResult.Saved));
                 var before = File.ReadAllBytes(RecordsPath);
-                Assert.That(session.Save(Record(), "M1", CancellationToken.None), Is.EqualTo(ReferenceSaveResult.KeyUnavailable),
-                    "Records written meanwhile under a key this session did not hold are not mixed with its writes.");
+                Assert.That(session.Save(Record(), "M2", CancellationToken.None), Is.EqualTo(ReferenceSaveResult.KeyUnavailable));
                 Assert.That(File.ReadAllBytes(RecordsPath), Is.EqualTo(before));
             }
         }
@@ -510,6 +532,42 @@ namespace TFTAnalyzer.Tests.Reference
             Assert.Throws<OperationCanceledException>(() => _store.OpenSession(new CancellationToken(true)));
             Assert.That(_store.ActiveSessions, Is.Zero);
             using (Hold(LockPath)) { }
+        }
+
+        [TestCase(32)]
+        [TestCase(33)]
+        public void TransientLockViolationsAreRetriedBriefly(int win32)
+        {
+            Assert.That(SaveOnce("M1"), Is.EqualTo(ReferenceSaveResult.Saved));
+            var calls = 0;
+            var store = new ReferenceMatchStore(_paths, openLock: path =>
+            {
+                calls++;
+                if (calls % 3 != 0) throw new IOException("synthetic", unchecked((int)0x80070000) | win32);
+                return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            });
+            var clock = Stopwatch.StartNew();
+            using (var session = store.OpenSession())
+                Assert.That(session.Save(Record(), "M2", CancellationToken.None), Is.EqualTo(ReferenceSaveResult.Saved));
+            Assert.That(calls, Is.EqualTo(6), "Open and save each succeeded on the third attempt.");
+            Assert.That(store.ReadAll(CancellationToken.None).Records, Has.Count.EqualTo(2));
+            Assert.That(clock.Elapsed, Is.LessThan(TimeSpan.FromSeconds(2)));
+        }
+
+        [Test]
+        public void PersistentLockViolationGivesUpWithinHalfASecond()
+        {
+            Assert.That(SaveOnce("M1"), Is.EqualTo(ReferenceSaveResult.Saved));
+            var calls = 0;
+            var store = new ReferenceMatchStore(_paths, openLock: path =>
+            {
+                calls++;
+                throw new IOException("synthetic", unchecked((int)0x80070020));
+            });
+            var clock = Stopwatch.StartNew();
+            Assert.That(store.ReadAll(CancellationToken.None).Status, Is.EqualTo(ReferenceReadStatus.Unavailable));
+            Assert.That(clock.Elapsed, Is.LessThanOrEqualTo(TimeSpan.FromMilliseconds(500)));
+            Assert.That(calls, Is.EqualTo(5), "At most five attempts.");
         }
 
         [TestCase(32, "Unavailable")]

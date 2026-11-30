@@ -184,9 +184,10 @@ namespace TFTAnalyzer.Editor.Reference
                         var recovered = Recover(true, false, token);
                         if (recovered == null) return ReferenceSaveResult.Corrupt;
                         var current = ReadKey();
-                        if (session.Key == null && recovered.Count == 0 && current != null)
+                        if (session.Key == null && current != null)
                         {
-                            // Only a trimmed tail and no records: adopt the valid key, exactly as the same-length branch does.
+                            // A keyless session adopts the valid key on disk whatever the record count (key table:
+                            // records + valid key -> allowed). A session that already holds a key never switches keys.
                             session.Replace(recovered);
                             session.SetKey(current);
                         }
@@ -252,15 +253,26 @@ namespace TFTAnalyzer.Editor.Reference
             return Directory.Exists(DirectoryPath);
         }
 
+        private const int LeaseAttempts = 5;
+        private const int LeaseRetryMilliseconds = 50;
+
         /// <summary>
-        /// Opens the operation lock exclusively; null only for a Win32 sharing (32) or lock (33) violation, i.e. another
-        /// holder. Every other I/O error propagates and becomes Failed.
+        /// Opens the operation lock exclusively. A Win32 sharing (32) or lock (33) violation, i.e. another holder, is
+        /// retried briefly (5 attempts, 50ms apart, 200ms of waiting); null when it persists. Every other I/O error
+        /// propagates and becomes Failed.
         /// </summary>
         private FileStream Lease()
         {
             AnalyzerStorePaths.RejectReparsePoints(LockPath);
-            try { return _openLock(LockPath); }
-            catch (IOException error) when ((error.HResult & 0xFFFF) == 32 || (error.HResult & 0xFFFF) == 33) { return null; }
+            for (var attempt = 1; ; attempt++)
+            {
+                try { return _openLock(LockPath); }
+                catch (IOException error) when ((error.HResult & 0xFFFF) == 32 || (error.HResult & 0xFFFF) == 33)
+                {
+                    if (attempt >= LeaseAttempts) return null;
+                }
+                Thread.Sleep(LeaseRetryMilliseconds);
+            }
         }
 
         /// <summary>Returns the 32-byte key, or null when missing or of any other length; I/O errors propagate.</summary>
