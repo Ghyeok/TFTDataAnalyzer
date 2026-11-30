@@ -30,6 +30,8 @@ namespace TFTAnalyzer.Editor.UI.Collection
         public IReadOnlyDictionary<string, int> ReferenceRejectedByReason { get; } = new Dictionary<string, int>();
         public int ReferenceFailed { get; }
         public ReferenceLatchReason ReferenceLatchReason { get; }
+        /// <summary>Whether the run that produced these counts had reference saving on (fixed when it started).</summary>
+        public bool ReferenceEnabled { get; }
         public int IdPages { get; }
         public bool Cancelled { get; }
         public bool ScanLimitReached { get; }
@@ -40,8 +42,9 @@ namespace TFTAnalyzer.Editor.UI.Collection
         public bool QuarantineReportTruncated { get; }
 
         /// <summary>Copies an immutable numeric snapshot, or initializes empty counters for a new collection run.</summary>
-        internal CollectionProgressViewModel(MatchCollectionSummary summary = null)
+        internal CollectionProgressViewModel(MatchCollectionSummary summary = null, bool referenceEnabled = false)
         {
+            ReferenceEnabled = referenceEnabled;
             if (summary == null) return;
             Requested = summary.Requested;
             Fetched = summary.Fetched;

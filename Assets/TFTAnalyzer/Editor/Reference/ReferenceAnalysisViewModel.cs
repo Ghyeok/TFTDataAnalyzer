@@ -104,6 +104,8 @@ namespace TFTAnalyzer.Editor.Reference
         internal Task Pending { get; private set; }
         internal bool CanRefresh => !_disposed && Expanded && !IsBusy && !CollectionRunning;
         internal bool CanDeleteAll => CanRefresh;
+        /// <summary>Whether the lifetime token source has been disposed (only after no work can still read it).</summary>
+        internal bool LifetimeDisposed { get; private set; }
 
         internal ReferenceAnalysisViewModel(IReferenceSource source, AnalyzerStoreOperations gate = null)
         {
@@ -176,7 +178,7 @@ namespace TFTAnalyzer.Editor.Reference
             try { result = await _gate.RunAsync(() => Task.Run(() => _source.Read(token), token), token); }
             catch (OperationCanceledException) when (_disposed) { return; }
             catch { result = new ReferenceReadResult(ReferenceReadStatus.Failed, false, null); }
-            finally { IsBusy = false; }
+            finally { IsBusy = false; DisposeLifetimeIfIdle(); }
             if (_disposed) return;
             Apply(result ?? new ReferenceReadResult(ReferenceReadStatus.Failed, false, null));
             Notify();
@@ -207,7 +209,7 @@ namespace TFTAnalyzer.Editor.Reference
             }
             catch (OperationCanceledException) when (_disposed) { return; }
             catch { DeleteStatusText = "참고 기록을 삭제하지 못했습니다. 다시 시도해 주세요."; }
-            finally { IsBusy = false; }
+            finally { IsBusy = false; DisposeLifetimeIfIdle(); }
             if (_disposed) return;
             if (ran)
             {
@@ -292,6 +294,15 @@ namespace TFTAnalyzer.Editor.Reference
             _disposed = true;
             Changed = null;
             try { _lifetime.Cancel(); } catch { }
+            DisposeLifetimeIfIdle();
+        }
+
+        /// <summary>After Dispose, releases the token source once no read or delete can still observe its token.</summary>
+        private void DisposeLifetimeIfIdle()
+        {
+            if (!_disposed || IsBusy || LifetimeDisposed) return;
+            LifetimeDisposed = true;
+            _lifetime.Dispose();
         }
     }
 }

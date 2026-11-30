@@ -225,6 +225,35 @@ namespace TFTAnalyzer.Tests.Reference
         }
 
         [Test]
+        public void DisposingWhileIdleDisposesTheLifetimeImmediately()
+        {
+            Assert.DoesNotThrow(() => _vm.Dispose());
+            Assert.That(_vm.LifetimeDisposed, Is.True);
+            Assert.DoesNotThrow(() => _vm.Dispose());
+        }
+
+        [Test]
+        public async Task DisposingDuringAReadDisposesTheLifetimeAfterTheReadEnds()
+        {
+            using (var release = new ManualResetEventSlim(false))
+            {
+                _source.ReadGate = release;
+                _vm.SetExpanded(true);
+                var deadline = DateTime.UtcNow.AddSeconds(5);
+                while (Volatile.Read(ref _source.Reads) == 0)
+                {
+                    Assert.That(DateTime.UtcNow, Is.LessThan(deadline), "The read did not start.");
+                    await Task.Delay(10);
+                }
+                Assert.DoesNotThrow(() => _vm.Dispose());
+                Assert.That(_vm.LifetimeDisposed, Is.False, "The running read may still observe the token.");
+                release.Set();
+                await _vm.Pending; // completes without throwing (a throw would fail the test)
+            }
+            Assert.That(_vm.LifetimeDisposed, Is.True, "Disposed once the in-flight work ended.");
+        }
+
+        [Test]
         public async Task ReadWaitsForAnotherOperationAndShowsReading()
         {
             var release = new TaskCompletionSource<int>();

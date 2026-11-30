@@ -118,7 +118,10 @@ namespace TFTAnalyzer.Editor.UI.Collection
                     progress.Quarantined == 0 ? "이번 보고서 없음" : busy ? "보고서 저장 대기" : "보고서 저장 확인 안 됨") +
                 (progress.QuarantineReportTruncated ? " · 격리 진단 상한 도달로 일부 누락 · 수집 중단" : "");
             _saveReference.SetValueWithoutNotify(_vm.SaveReference);
-            _tab.Q<Label>("collection-reference-counts").text = DescribeReference(progress);
+            // Shown only for a run that started with reference saving on; the checkbox state does not decide it.
+            var referenceLine = _tab.Q<Label>("collection-reference-counts");
+            referenceLine.text = progress.ReferenceEnabled ? DescribeReference(progress) : "";
+            referenceLine.EnableInClassList("tft-tab-hidden", !progress.ReferenceEnabled);
         }
 
         /// <summary>Separate reference counters; they never change the normal or incomplete-record lines above.</summary>

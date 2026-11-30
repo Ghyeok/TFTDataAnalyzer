@@ -119,6 +119,101 @@ namespace TFTAnalyzer.Tests.Reference
         }
 
         [UnityTest]
+        public IEnumerator ResultLineFollowsTheFlagFixedWhenTheRunStarted()
+        {
+            var service = new CollectionFakeService { Run = token => Task.FromResult(ReferenceSummary()) };
+            using (var windows = new OwnedEditorWindowScope())
+            using (var vm = new CollectionViewModel(service))
+            {
+                vm.SetCatalog(DataManagerTestSupport.Catalog(DataManagerTestSupport.Identity()));
+                var tree = CollectionTree(windows.Create<EditorWindow>());
+                var binding = new CollectionTab(tree.Q("collection-tab"), vm, text => true);
+                try
+                {
+                    var line = tree.Q<Label>("collection-reference-counts");
+                    yield return EditorWindowTestSupport.WaitForRender();
+                    Assert.That(line.text, Is.Empty, "No run yet: no reference line.");
+                    Assert.That(line.ClassListContains("tft-tab-hidden"), Is.True);
+
+                    CollectionUITestSupport.Submit(tree, "collection-start");
+                    yield return CollectionUITestSupport.WaitForSettled(vm);
+                    Assert.That(service.Requests[0].SaveReference, Is.False);
+                    Assert.That(vm.Progress.ReferenceEnabled, Is.False);
+                    Assert.That(line.text, Is.Empty, "A run without reference saving shows no reference line.");
+                    Assert.That(line.ClassListContains("tft-tab-hidden"), Is.True);
+                    tree.Q<Toggle>("collection-save-reference").value = true;
+                    yield return EditorWindowTestSupport.WaitForRender();
+                    Assert.That(line.text, Is.Empty, "Ticking the box afterwards does not relabel the finished run.");
+
+                    CollectionUITestSupport.Submit(tree, "collection-start");
+                    yield return CollectionUITestSupport.WaitForSettled(vm);
+                    Assert.That(service.Requests[1].SaveReference, Is.True);
+                    Assert.That(line.ClassListContains("tft-tab-hidden"), Is.False);
+                    var shown = line.text;
+                    Assert.That(shown, Does.Contain("저장 2").And.Contain("reference_augments_present 3").And.Contain("중복 판정 키 없음"));
+                    tree.Q<Toggle>("collection-save-reference").value = false;
+                    yield return EditorWindowTestSupport.WaitForRender();
+                    Assert.That(line.text, Is.EqualTo(shown), "Clearing the box afterwards does not hide the finished run's line.");
+                    Assert.That(line.ClassListContains("tft-tab-hidden"), Is.False);
+                }
+                finally { binding.Dispose(); }
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator ReferenceFloorFollowsTheAppliedNormalMinimumNotTheDraft()
+        {
+            var root = Path.Combine(Path.GetTempPath(), "TftReferenceMinimum-" + Guid.NewGuid().ToString("N"));
+            var source = new FakeReferenceSource();
+            var data = new DataManagerViewModel(new DataManagerFakeService
+                { Rows = new[] { DataManagerTestSupport.Row(DataManagerTestSupport.Identity()) } });
+            var analysisService = new AnalysisFixture.Service();
+            var analysis = new AnalysisViewModel(analysisService);
+            try
+            {
+                using (var windows = new OwnedEditorWindowScope())
+                {
+                    var window = windows.Create<TftDataAnalyzerWindow>(value => value.Configure(data,
+                        new CollectionViewModel(new CollectionFakeService()), analysis,
+                        new AboutViewModel(new ComplianceSettingsStore(root)), text => false, text => false, referenceSource: source));
+                    window.CreateGUI();
+                    data.SelectActiveCatalog(DataManagerTestSupport.Identity());
+                    var tree = window.rootVisualElement;
+                    tree.Q<Foldout>("reference-analysis").value = true;
+                    var deadline = EditorApplication.timeSinceStartup + 5;
+                    while (tree.Q<Label>("reference-summary").text.Length == 0)
+                    {
+                        Assert.That(EditorApplication.timeSinceStartup, Is.LessThan(deadline));
+                        yield return null;
+                    }
+                    Assert.That(tree.Q<Label>("reference-summary").text, Does.Contain("유효 하한 100"), "No applied normal result yet.");
+
+                    tree.Q<IntegerField>("analysis-minimum-samples").value = 200;
+                    yield return EditorWindowTestSupport.WaitForRender();
+                    yield return EditorWindowTestSupport.WaitForRender();
+                    Assert.That(tree.Q<Label>("reference-summary").text, Does.Contain("유효 하한 100"),
+                        "A draft minimum that the normal table has not applied is not used.");
+
+                    analysisService.Result = AnalysisFixture.Snapshot(1, minimumSamples: 200);
+                    var refresh = analysis.RefreshAsync();
+                    while (!refresh.IsCompleted) yield return null;
+                    Assert.That(analysis.Snapshot?.MinimumSamples, Is.EqualTo(200), "Precondition: the normal table applied 200.");
+                    yield return EditorWindowTestSupport.WaitForRender();
+                    yield return EditorWindowTestSupport.WaitForRender();
+                    Assert.That(tree.Q<Label>("reference-summary").text, Does.Contain("유효 하한 200"));
+
+                    tree.Q<IntegerField>("analysis-minimum-samples").value = 99;
+                    yield return EditorWindowTestSupport.WaitForRender();
+                    yield return EditorWindowTestSupport.WaitForRender();
+                    Assert.That(analysis.Snapshot, Is.Null, "Precondition: an invalid draft clears the normal result.");
+                    Assert.That(tree.Q<Label>("reference-summary").text, Does.Contain("유효 하한 100"),
+                        "Like the normal table, an invalid draft falls back to no applied result (floor 100).");
+                }
+            }
+            finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+        }
+
+        [UnityTest]
         public IEnumerator WindowInjectsTheReferenceSourceAndForwardsCollectionAndMinimumState()
         {
             var root = Path.Combine(Path.GetTempPath(), "TftReferenceWindow-" + Guid.NewGuid().ToString("N"));
@@ -153,11 +248,6 @@ namespace TFTAnalyzer.Tests.Reference
                         yield return null;
                     }
                     Assert.That(tree.Q("reference-rows").Q<Label>().text, Does.Contain("Before").Or.Contain("U9"));
-                    tree.Q<IntegerField>("analysis-minimum-samples").value = 200;
-                    yield return EditorWindowTestSupport.WaitForRender();
-                    yield return EditorWindowTestSupport.WaitForRender();
-                    Assert.That(tree.Q<Label>("reference-summary").text, Does.Contain("유효 하한 200"));
-
                     var run = collection.StartAsync(text => true);
                     yield return EditorWindowTestSupport.WaitForRender();
                     yield return EditorWindowTestSupport.WaitForRender();

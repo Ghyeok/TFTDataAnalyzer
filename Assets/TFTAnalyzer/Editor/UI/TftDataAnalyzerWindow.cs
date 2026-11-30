@@ -197,8 +197,12 @@ namespace TFTAnalyzer.Editor.UI
         /// <summary>A run in this window disables reference reading and deletion until it settles.</summary>
         private void SyncReferenceCollection() => _reference?.SetCollectionRunning(_collection != null && _collection.IsBusy);
 
-        /// <summary>The reference floor is max(100, the analysis tab's minimum sample input).</summary>
-        private void SyncReferenceMinimum() { if (_analysis != null) _reference?.SetMinimumSamples(_analysis.MinimumSamples); }
+        /// <summary>
+        /// The reference floor uses the minimum the normal table actually applied (its current result); without an
+        /// applied result, including after an invalid or unapplied draft, it uses the floor of 100.
+        /// </summary>
+        private void SyncReferenceMinimum() =>
+            _reference?.SetMinimumSamples(_analysis?.Snapshot?.MinimumSamples ?? ReferenceAggregator.MinimumSampleFloor);
 
         private void OnDisable()
         {

@@ -98,11 +98,14 @@ namespace TFTAnalyzer.Tests.Reference
         internal bool? GateHeldDuringRead, GateHeldDuringDelete;
         /// <summary>When set, DeleteAll blocks (on its worker thread) until the event is set.</summary>
         internal ManualResetEventSlim DeleteGate;
+        /// <summary>When set, Read blocks (on its worker thread) until the event is set.</summary>
+        internal ManualResetEventSlim ReadGate;
 
         public ReferenceReadResult Read(CancellationToken token)
         {
             Interlocked.Increment(ref Reads);
             GateHeldDuringRead = Gate?.IsHeld;
+            ReadGate?.Wait(TimeSpan.FromSeconds(10));
             return Next();
         }
 

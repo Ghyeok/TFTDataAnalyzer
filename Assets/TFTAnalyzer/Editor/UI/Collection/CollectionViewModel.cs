@@ -37,6 +37,8 @@ namespace TFTAnalyzer.Editor.UI.Collection
         public CollectionProgressViewModel Progress { get; private set; } = new CollectionProgressViewModel();
         /// <summary>Patch-unconfirmed responses go to the separate reference store; off by default, fixed during a run.</summary>
         public bool SaveReference { get; private set; }
+        // The started run's flag; later checkbox changes never relabel its counts.
+        private bool _runSaveReference;
 
         public void SetSaveReference(bool value)
         {
@@ -178,6 +180,7 @@ namespace TFTAnalyzer.Editor.UI.Collection
             _operation = operation;
             _runningCatalog = catalog;
             _runningIdentity = identity;
+            _runSaveReference = false;
             Progress = new CollectionProgressViewModel();
             var started = false;
             var acceptsProgress = true;
@@ -202,11 +205,13 @@ namespace TFTAnalyzer.Editor.UI.Collection
                 }
                 operation.Token.ThrowIfCancellationRequested();
                 started = true;
+                _runSaveReference = request.SaveReference;
+                Progress = new CollectionProgressViewModel(null, _runSaveReference);
                 SetStatus(CollectionState.Running, "과거 경기를 수집하고 익명 관측을 저장하고 있습니다.");
                 var reporter = new RunProgress(_context, value =>
                 {
                     if (_disposed || !acceptsProgress || !ReferenceEquals(_operation, operation) || value?.Summary == null) return;
-                    Progress = new CollectionProgressViewModel(value.Summary);
+                    Progress = new CollectionProgressViewModel(value.Summary, _runSaveReference);
                     Notify();
                 });
                 var result = await _service.CollectAsync(catalog, request, reporter, operation.Token);
@@ -220,7 +225,7 @@ namespace TFTAnalyzer.Editor.UI.Collection
                 acceptsProgress = false;
                 if (!_disposed)
                 {
-                    Progress = new CollectionProgressViewModel(Snapshot(true, retryAfterUtc: Progress.RetryAfterUtc));
+                    Progress = new CollectionProgressViewModel(Snapshot(true, retryAfterUtc: Progress.RetryAfterUtc), _runSaveReference);
                     SetStatus(CollectionState.Cancelled, "수집을 취소했습니다. 이미 저장한 익명 관측은 보존됩니다.");
                 }
             }
@@ -236,7 +241,7 @@ namespace TFTAnalyzer.Editor.UI.Collection
                 if (!_disposed)
                 {
                     if (started) Progress = new CollectionProgressViewModel(Snapshot(false, 1,
-                        retryAfterUtc: Progress.RetryAfterUtc));
+                        retryAfterUtc: Progress.RetryAfterUtc), _runSaveReference);
                     SetStatus(CollectionState.Failed,
                     started ? "수집을 완료하지 못했습니다. 저장한 익명 관측은 보존됩니다. 설정과 연결을 확인하고 수동으로 다시 시도해 주세요."
                         : "수집 조건 확인을 완료하지 못했습니다. 조건을 확인한 뒤 다시 시작해 주세요.",
@@ -269,7 +274,7 @@ namespace TFTAnalyzer.Editor.UI.Collection
 
         private void ApplyResult(MatchCollectionSummary result)
         {
-            Progress = new CollectionProgressViewModel(result);
+            Progress = new CollectionProgressViewModel(result, _runSaveReference);
             if (result.Cancelled)
                 SetStatus(CollectionState.Cancelled, "수집을 취소했습니다. 이미 저장한 익명 관측은 보존됩니다.");
             else if (result.StatusCode == 401)
