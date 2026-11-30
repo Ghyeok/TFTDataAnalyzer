@@ -1,6 +1,20 @@
 # 실제 경기 분석 지원 체크포인트
 
-2026-11-30 2단계 기획 승인(현재 위치): 사용자가 [Phase2ImplementationPlan.md](refined/Phase2ImplementationPlan.md) **5판을 승인**했다. 선택지는 "승인만 기록"이었다. 워크플로 §3.1의 기획 단계는 이것으로 끝났다.
+2026-11-30 2단계 개발 시작(현재 위치): 승인 기록 직후 목표 종료 확인 훅이 개발까지를 목표 범위로 봐서 종료를 막았다. Master가 사용자에게 다시 묻자 사용자가 "지금 개발 시작"을 선택했다. 단계를 기획에서 **개발**로 전환한다.
+
+- 승인 범위: [Phase2ImplementationPlan.md](refined/Phase2ImplementationPlan.md) 5판의 TODO 1~8. TODO 9(문서·Notion)는 병합 후에 한다. 실제 Riot API 호출은 미승인이며, 구현 후 실제 수집은 사용자가 UI로 직접 한다.
+- 작업트리: 1단계 작업트리 `Library/wt/ki003`를 재사용한다. 병합이 끝난 브랜치였고 변경이 0이었으며, Unity Library 캐시를 다시 쓰기 위해서다. main `e40b06a`에서 `core.autocrlf=false`로 새 브랜치 `claude/ki003-phase2-reference`로 전환했고, 작업트리와 blob 모두 CR 0을 확인했다.
+- 역할
+  - 개발 리드: Master(재위임 금지).
+  - 구현: Claude 서브에이전트 `opus`·high. TDD로 두 번에 나눠 진행한다(1차 TODO 1·2·3·4·6, 2차 TODO 5·7).
+  - 독립 코드검수: 별도 Claude 서브에이전트 `opus`·high, 읽기 전용.
+  - QA: Master가 TODO와 diff·테스트·산출물을 대조한다.
+- 테스트 규칙: 작업트리에서 batch `unity test --non-interactive --mode EditMode`를 클래스 필터로 실행한다. 매번 `RIOT_API_KEY`·`RIOT_TFT_SEED_PUUIDS`를 제거하고, XML에서 `[Explicit]` 실행 0을 확인한다. batch가 다시 저장한 `ProjectSettings/*.asset`은 커밋 전에 되돌린다.
+- 화면 캡처(TODO 5의 PNG)에는 이 프로젝트의 Editor 연결이 필요하다. 지금은 연결된 Editor가 다른 프로젝트(3RailCoop)뿐이다. 캡처 방법은 구현 뒤 정한다.
+- 변경하면 안 되는 것: 사용자 작업트리의 `Assets/DefaultVolumeProfile.asset`·`start-claude.bat`, 기존 관측·불완전 기록·카탈로그·인덱스, API 키.
+- 재개 시 첫 행동: 구현 에이전트의 진행·커밋을 작업트리 `git log`로 확인하고, 1차가 끝났으면 2차를 지시한다.
+
+2026-11-30 2단계 기획 승인: 사용자가 [Phase2ImplementationPlan.md](refined/Phase2ImplementationPlan.md) **5판을 승인**했다. 선택지는 "승인만 기록"이었다. 워크플로 §3.1의 기획 단계는 이것으로 끝났다.
 
 - 기록: 5판과 A 4판 재확인은 [PR #44](https://github.com/Ghyeok/TFTDataAnalyzer/pull/44)로 main `41c7aa9`에 병합했다. 확인한 조건은 `CLEAN`·`MERGEABLE`, 필수 체크 없음, 댓글은 CodeRabbit 자동 검수 꺼짐 안내뿐이었다. 검토 head `a2ae0f5`와 일치할 때만 병합하도록 지정했다. 이 승인 기록은 후속 문서 PR로 반영한다.
 - Notion: 12번 페이지의 2단계 후속 절을 5판 기준으로 고치고, 승인 상태를 반영했다. 근거 링크는 5판 내용이 병합된 `41c7aa9`를 가리킨다.
