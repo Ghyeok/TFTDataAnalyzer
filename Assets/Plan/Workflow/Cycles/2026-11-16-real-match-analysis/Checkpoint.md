@@ -1,6 +1,24 @@
 # 실제 경기 분석 지원 체크포인트
 
-2026-11-30 2단계 개발 시작(현재 위치): 승인 기록 직후 목표 종료 확인 훅이 개발까지를 목표 범위로 봐서 종료를 막았다. Master가 사용자에게 다시 묻자 사용자가 "지금 개발 시작"을 선택했다. 단계를 기획에서 **개발**로 전환한다.
+2026-11-30 2단계 개발·QA 완료, PR 검수 단계(현재 위치): 브랜치 `claude/ki003-phase2-reference`의 구현 HEAD는 `ed6db17`이다(문서 커밋은 그 위에 있다). 단계는 개발 → QA → PR 검수다.
+
+- 구현: 같은 구현 서브에이전트가 1~6차로 진행했다(`opus`·high, 누적 토큰 726,490).
+  - 1차 TODO 1·2·3·4·6
+  - 2차 TODO 5·7, 키 재확인, 검수 반영
+  - 3~6차 검수 P3와 화면 검증 도구 보강
+- 독립 코드검수(`opus`·high, 누적 토큰 397,039): 3회 모두 approve, P1·P2 0. P3 18건은 모두 반영했다.
+- 테스트
+  - 전체 EditMode `e8b1d2e`: 1,676 중 통과 1,672, 실패 0, 건너뜀 4(Explicit 2 미실행, 링크 권한 Ignored 2). 이전 1,350건 이름 누락 0.
+  - 그 뒤 제품 변경은 관련 14개 클래스 323/323. 모든 실행에서 Riot env를 제거했고 `[Explicit]` 실행은 0이다.
+- 화면 검증: Master가 작업트리 GUI Editor로 실행했다. 최종 재실행에서 분석 `-Reference` 12장과 수집 `-ReferenceOption` 3장 모두 Passed, 회귀 4모드도 통과했다. PNG를 직접 확인했다.
+  - 실행 중 발견한 문제 2건(대상이 화면 밖, 다른 앱 화면 캡처)은 도구에 정렬·가시성 판정·소유 frame 최상위를 넣어 고쳤다. 다른 앱이 찍힌 PNG는 즉시 지웠다.
+- 문서(TODO 9 일부): `docs/reference-analysis.md`를 새로 썼고 README와 known-issues KI-003을 갱신했다. Notion은 병합 후에 한다.
+- 기록: [개발 보고](refined/Phase2DevelopmentReport.md), [QA 보고](refined/Phase2QAReport.md), [구현 기록](raw/Phase2Implementer.md), [검수 기록](raw/Phase2Reviewer.md).
+- 다음: push → PR → 공용 파서·저장소·개인정보 관련 중요 PR이므로 `@coderabbitai review` 수동 요청 → 5분 간격으로 최신 head 검수 확인 → 지적 반영 → 병합 → Notion 새 페이지.
+- 미검증: 실제 응답으로 참고 저장이 성공하는지(사용자 수집 필요), 64MiB 규모 시간, 도메인 리로드 중 잠금 해제.
+- 부작용: batch 테스트가 `%LOCALAPPDATA%\Unity\Editor\Editor.log`를 덮어썼다.
+
+2026-11-30 2단계 개발 시작: 승인 기록 직후 목표 종료 확인 훅이 개발까지를 목표 범위로 봐서 종료를 막았다. Master가 사용자에게 다시 묻자 사용자가 "지금 개발 시작"을 선택했다. 단계를 기획에서 **개발**로 전환한다.
 
 - 승인 범위: [Phase2ImplementationPlan.md](refined/Phase2ImplementationPlan.md) 5판의 TODO 1~8. TODO 9(문서·Notion)는 병합 후에 한다. 실제 Riot API 호출은 미승인이며, 구현 후 실제 수집은 사용자가 UI로 직접 한다.
 - 작업트리: 1단계 작업트리 `Library/wt/ki003`를 재사용한다. 병합이 끝난 브랜치였고 변경이 0이었으며, Unity Library 캐시를 다시 쓰기 위해서다. main `e40b06a`에서 `core.autocrlf=false`로 새 브랜치 `claude/ki003-phase2-reference`로 전환했고, 작업트리와 blob 모두 CR 0을 확인했다.
