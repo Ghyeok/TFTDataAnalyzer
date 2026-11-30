@@ -274,6 +274,7 @@ public static class AnalysisScopedVisualValidation
         var topmostRelease = "NotApplied";
         var sourceIsSynthetic = false;
         var targetVisibility = new List<bool>();
+        var normalApplications = 0;
         OfflineCollection.Calls = 0;
         var fake = new SyntheticAnalysis();
         var source = new NoReferenceStore();
@@ -330,7 +331,17 @@ public static class AnalysisScopedVisualValidation
                         else
                         {
                             if (!foldout.value) foldout.value = true;
-                            minimum.value = state == "below-floor" ? 200 : 100;
+                            // The reference floor follows the minimum the normal table actually applied
+                            // (Snapshot.MinimumSamples), not the draft input: change the input, then apply it with the
+                            // same synthetic refresh the default mode uses, and confirm the applied value.
+                            var normalTarget = state == "below-floor" ? 200 : 100;
+                            if (analysis.Snapshot?.MinimumSamples != normalTarget)
+                            {
+                                minimum.value = normalTarget;
+                                await analysis.RefreshAsync();
+                                normalApplications++;
+                                if (analysis.Snapshot?.MinimumSamples != normalTarget) throw new InvalidOperationException("NormalMinimumNotApplied");
+                            }
                             if (state != "below-floor") await InvokeTask(model, "RefreshAsync");
                         }
                         await WaitIdle(model, deadline.Token);
@@ -347,9 +358,9 @@ public static class AnalysisScopedVisualValidation
                         var targets = ReferenceVisibleTargets(root, state);
                         var visible = targets.Length > 0 && targets.All(target => InViewport(scroll, target));
                         targetVisibility.Add(visible);
-                        captures.Add(CaptureReference(window, width, state, source, scroll, targets, visible, expectedReads));
+                        captures.Add(CaptureReference(window, width, state, source, scroll, targets, visible, expectedReads,
+                            analysis.Snapshot?.MinimumSamples));
                     }
-                    minimum.value = 100;
                 }
             }
             catch (OperationCanceledException) { failure = "ValidationDeadlineOrAbort"; }
@@ -381,11 +392,12 @@ public static class AnalysisScopedVisualValidation
         {
             Passed = cleanupFailure == "" && failure == "" && captures.Count == 12 && sourceIsSynthetic &&
                 targetVisibility.Count == 12 && targetVisibility.All(value => value) && topmostRelease == "Released" &&
-                realTreeBefore == realTreeAfter && OfflineCollection.Calls == 0 && fake.LoadCalls == 0 &&
+                // Normal loads now happen only to apply the minimum (synthetic service, no store): exactly one per application.
+                realTreeBefore == realTreeAfter && OfflineCollection.Calls == 0 && fake.LoadCalls == normalApplications &&
                 remaining == 0 && missing.Length == 0 && added.Length == 0 && restored &&
                 addedContainers.Length == 0 && missingContainers.Length == 0,
             Failure = failure, CleanupFailure = cleanupFailure, Stage = stage,
-            SyntheticDataOnly = true, NoReferenceStore = true,
+            SyntheticDataOnly = true, NoReferenceStore = true, NormalMinimumApplications = normalApplications,
             // "Not opened" evidence: the window's reference model holds the injected synthetic source (no
             // ReferenceStoreSource was built) and every read/delete went to that source.
             SourceIsSynthetic = sourceIsSynthetic, SyntheticSourceReads = source.Reads, SyntheticSourceDeletes = source.Deletes,
@@ -474,7 +486,7 @@ public static class AnalysisScopedVisualValidation
     }
 
     private static object CaptureReference(TftDataAnalyzerWindow window, int width, string state, NoReferenceStore source,
-        ScrollView scroll, VisualElement[] targets, bool targetVisible, int? expectedReads)
+        ScrollView scroll, VisualElement[] targets, bool targetVisible, int? expectedReads, int? appliedNormalMinimum)
     {
         var root = window.rootVisualElement;
         var foldout = root.Q<Foldout>("reference-analysis");
@@ -510,6 +522,7 @@ public static class AnalysisScopedVisualValidation
         return new
         {
             Path = path, Width = width, Height = height, State = state, SourceReads = source.Reads, ExpectedReads = expectedReads,
+            AppliedNormalMinimum = appliedNormalMinimum,
             TargetVisible = targetVisible, TargetBounds = targets.Select(target => target?.worldBound.ToString()).ToArray(),
             ViewportBounds = scroll.contentViewport.worldBound.ToString(), ScrollOffset = scroll.scrollOffset.ToString(),
             ScrollMaximum = scroll.verticalScroller.highValue,
