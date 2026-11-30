@@ -7,7 +7,8 @@
 - 최종 전체 EditMode(`80fee58`): 1,699 중 통과 1,695, 실패 0, 건너뜀 4. `[Explicit]` 실행 0.
 - 재리뷰(`90cfa68`): 차단 정확성 결함 0, nit 4건. 3건은 10차 `be1a3eb`로 반영했다. 1건(비 Windows 도구 오탐)은 기록만 한다. 하한 미달 상태 캡처 도구는 11차 `dd43ee7`로 고쳤다.
 - 최종 전체 EditMode(`dd43ee7`): 1,703 중 통과 1,699, 실패 0, 건너뜀 4. GUI 재검증(수집 2모드, 분석 2모드) 통과.
-- 다음: push → 최신 head `/code-review high` → 새 정확성 지적 0이면 병합 → Notion 13번 페이지.
+- 마지막 `/code-review high`(`4b99cf2`): 차단 정확성 결함 0, nit 4건. 리뷰 병목을 고려해 코드는 바꾸지 않고 사용법 문서의 알려진 제한으로 기록했다. 병합 조건을 충족했다.
+- 다음: 미해결 CodeRabbit 스레드를 처리 내역과 함께 해결 → PR #46 병합 → Notion 13번 페이지 → 사용자 최종 승인.
 - 사용량(누적): 구현 812,073, 독립 검수 424,180, `/code-review` 1회 225,533 토큰.
 
 2026-11-30 PR #46 CodeRabbit 반영: [PR #46](https://github.com/Ghyeok/TFTDataAnalyzer/pull/46)의 첫 CodeRabbit 검수(`d5f5384`)가 의견 10건(Major 1, Minor 9)을 냈다.
