@@ -1,6 +1,13 @@
 # 실제 경기 분석 지원 체크포인트
 
-2026-11-30 2단계 개발·QA 완료, PR 검수 단계(현재 위치): 브랜치 `claude/ki003-phase2-reference`의 구현 HEAD는 `ed6db17`이다(문서 커밋은 그 위에 있다). 단계는 개발 → QA → PR 검수다.
+2026-11-30 PR #46 CodeRabbit 반영(현재 위치): [PR #46](https://github.com/Ghyeok/TFTDataAnalyzer/pull/46)의 첫 CodeRabbit 검수(`d5f5384`)가 의견 10건(Major 1, Minor 9)을 냈다.
+
+- 모두 유효하다고 판단해 반영했다: `e6b19fc`, `c8f58c0`, `14ed25b`. 독립 검수 4차 approve 뒤 P3 2건은 `7af01e1`로 반영했다.
+- 계획 §4에 날짜를 붙인 이탈 2건(세대 표식, 모두 삭제 시 잠금·디렉터리 유지)을 기록했다.
+- 테스트 255/255와 99/99, 화면 재검증 통과. 분석 첫 실행 1회 실패는 원인 미확정이며, 1회 재실행해 통과했다. 상세는 QA 보고에 있다.
+- 다음: 문서 커밋 → push → `@coderabbitai review` 재요청 → 최신 head 결과 확인(5분 간격) → 병합 → Notion.
+
+2026-11-30 2단계 개발·QA 완료, PR 검수 단계: 브랜치 `claude/ki003-phase2-reference`의 구현 HEAD는 `ed6db17`이다(문서 커밋은 그 위에 있다). 단계는 개발 → QA → PR 검수다.
 
 - 구현: 같은 구현 서브에이전트가 1~6차로 진행했다(`opus`·high, 누적 토큰 726,490).
   - 1차 TODO 1·2·3·4·6

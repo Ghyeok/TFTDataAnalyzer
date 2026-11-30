@@ -80,3 +80,14 @@
   - 수집 도구 `InViewport`에 가로 기준을 더했다.
 - 임시 복사 컴파일 확인: batch 1회(`tool-compile-check-6.xml`, `ReferenceAggregatorTests` 10/10), `error CS` 0, 흔적 제거. 사용량(누적) 토큰 726,490.
 - 이 batch import가 Master의 새 문서 3개에 `.meta`를 만들었다. 에이전트는 그 문서를 커밋하지 않았다.
+
+## 7차 (PR #46 CodeRabbit 10건)
+
+- 커밋 `e6b19fc`(제품: 세대 표식, 모두 삭제 시 잠금·디렉터리 유지, 삭제 후 `_loaded` 무효화), `c8f58c0`(테스트: catch 절, 금지 목록, 필드 허용목록, junction 환경 변수), `14ed25b`(도구: 오른쪽 경계, 접힘 읽기 판정).
+- RED `pr46-red.xml` 10/104(의도한 실패). GREEN `pr46-green.xml` 255/255(12개 클래스). 도구 임시 복사 컴파일 오류 0. 사용량(누적) 토큰 778,478.
+- 메모: 제품 커밋 `e6b19fc`에는 junction 수정을 뺀 판의 테스트 파일을 넣었고, 다음 커밋에서 전체 판으로 바꿨다. 실행 확인은 최종 트리에서만 했다.
+
+## 8차 (독립 검수 4차 P3 2건)
+
+- 커밋 `7af01e1`: `OpenSession`에서 세대를 세션 생성 전에 읽고, 실패하면 키 바이트를 지운 뒤 Failed 세션 하나만 반환한다(테스트용 `openGeneration` 훅). 시나리오 테스트에 같은 길이 전제 단언을 더했다.
+- RED `pr46-p3-red.xml` 1/64, GREEN `pr46-p3-green.xml` 99/99. 사용량(누적) 토큰 787,937.
