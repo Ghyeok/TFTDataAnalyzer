@@ -641,9 +641,12 @@ namespace TFTAnalyzer.Tests.UI
             pending.SetResult(CollectionFakeService.Summary(1, 1, 1));
             await second;
             Assert.That(_vm.Progress.Stored, Is.EqualTo(1));
-            var allowed = new[] { typeof(int), typeof(bool), typeof(DateTimeOffset?) };
+            // Reference additions: a fixed-code latch enum and per-reason counts keyed only by allowlisted reason codes.
+            var allowed = new[] { typeof(int), typeof(bool), typeof(DateTimeOffset?),
+                typeof(TFTAnalyzer.Editor.Reference.ReferenceLatchReason), typeof(IReadOnlyDictionary<string, int>) };
             Assert.That(typeof(CollectionProgressViewModel).GetProperties().All(property =>
                 allowed.Contains(property.PropertyType)), Is.True, "Progress cannot expose raw identifiers or exceptions.");
+            Assert.That(_vm.Progress.ReferenceRejectedByReason.Keys.All(TFTAnalyzer.Editor.Reference.ReferenceRejectReason.All.Contains), Is.True);
         }
 
         [Test]

@@ -6,6 +6,7 @@ using System.Text;
 using System.Threading;
 using Newtonsoft.Json;
 using TFTAnalyzer.Analytics;
+using TFTAnalyzer.Editor.Reference;
 using TFTAnalyzer.Serialization;
 
 namespace TFTAnalyzer.Editor.RiotApi
@@ -15,9 +16,11 @@ namespace TFTAnalyzer.Editor.RiotApi
         /// <summary>
         /// Consumes the caller's source once. The existing parser runs first; only fully validated,
         /// request-bound input can produce an additional incomplete candidate. Raw capture is erased on exit.
+        /// An optional reference reader judges the same complete capture separately; it never changes existing values.
         /// </summary>
         public MatchReadWithIncompleteResult ReadWithIncomplete(Stream utf8Json, string region, string tierBucket,
-            int requestedQueueId, string expectedMatchId, CancellationToken cancellationToken = default(CancellationToken))
+            int requestedQueueId, string expectedMatchId, CancellationToken cancellationToken = default(CancellationToken),
+            ReferenceMatchReader reference = null)
         {
             if (requestedQueueId <= 0) throw new ArgumentOutOfRangeException(nameof(requestedQueueId));
             cancellationToken.ThrowIfCancellationRequested();
@@ -30,17 +33,30 @@ namespace TFTAnalyzer.Editor.RiotApi
                 cancellationToken.ThrowIfCancellationRequested();
                 if (normal?.IsAccepted == true)
                     return new MatchReadWithIncompleteResult(normal, null);
+                // Every return below carries exactly one reference outcome when a reader was supplied.
+                var referenceOutcome = reference == null ? null :
+                    ReferenceReadOutcome.Rejected(ReferenceRejectReason.InputUnreadable);
                 try
                 {
                     // A failed I/O read is never retried. Early DTO errors may leave a readable tail to validate.
-                    if (capture.Failed) return new MatchReadWithIncompleteResult(normal, failure);
+                    if (capture.Failed) return new MatchReadWithIncompleteResult(normal, failure, reference: referenceOutcome);
                     capture.Complete();
                     cancellationToken.ThrowIfCancellationRequested();
+                    if (reference != null)
+                    {
+                        try
+                        {
+                            using (var input = capture.OpenMemory())
+                                referenceOutcome = reference.Read(input, expectedMatchId, requestedQueueId, region, tierBucket, cancellationToken);
+                        }
+                        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+                        catch { referenceOutcome = ReferenceReadOutcome.Rejected(ReferenceRejectReason.PayloadInvalid); }
+                    }
                     if (string.IsNullOrWhiteSpace(expectedMatchId))
-                        return new MatchReadWithIncompleteResult(normal, failure);
+                        return new MatchReadWithIncompleteResult(normal, failure, reference: referenceOutcome);
                     var context = InspectCompleteCapture(capture, expectedMatchId, cancellationToken);
                     if (!context.IdentityMatches)
-                        return new MatchReadWithIncompleteResult(normal, failure);
+                        return new MatchReadWithIncompleteResult(normal, failure, reference: referenceOutcome);
                     var factory = new IncompleteCandidateFactory(_referenceCatalog, context.MeaningContext, requestedQueueId);
                     IncompleteMatchCandidate candidate;
                     using (var input = capture.OpenMemory())
@@ -51,14 +67,14 @@ namespace TFTAnalyzer.Editor.RiotApi
                     cancellationToken.ThrowIfCancellationRequested();
                     return new MatchReadWithIncompleteResult(normal, failure, candidate,
                         ContentHasher.Sha256Hex("incomplete-match-v1|" + expectedMatchId), _identity,
-                        ContentHasher.Sha256Hex(CanonicalCatalogSerializer.Serialize(_referenceCatalog)));
+                        ContentHasher.Sha256Hex(CanonicalCatalogSerializer.Serialize(_referenceCatalog)), referenceOutcome);
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
                 catch
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     // New validation failures cannot replace the first result/diagnostic of the existing parser.
-                    return new MatchReadWithIncompleteResult(normal, failure);
+                    return new MatchReadWithIncompleteResult(normal, failure, reference: referenceOutcome);
                 }
             }
         }

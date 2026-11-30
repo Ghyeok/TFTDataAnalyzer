@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using TFTAnalyzer.Domain;
+using TFTAnalyzer.Editor.Reference;
 using UnityEditor;
 using UnityEngine.UIElements;
 
@@ -15,6 +17,7 @@ namespace TFTAnalyzer.Editor.UI.Collection
         private readonly DropdownField _platform, _tier;
         private readonly IntegerField _queue, _maximum;
         private readonly Button _start, _cancel, _configuration;
+        private readonly Toggle _saveReference;
         private bool _disposed, _queued;
 
         public CollectionTab(VisualElement tab, CollectionViewModel vm, Func<string, bool> confirm)
@@ -29,6 +32,7 @@ namespace TFTAnalyzer.Editor.UI.Collection
             _start = tab.Q<Button>("collection-start");
             _cancel = tab.Q<Button>("collection-cancel");
             _configuration = tab.Q<Button>("collection-configuration-check");
+            _saveReference = tab.Q<Toggle>("collection-save-reference");
             _platform.choices = new List<string> { "KR", "JP1", "NA1", "BR1", "LA1", "LA2", "OC1", "EUN1", "EUW1", "TR1", "RU", "PH2", "SG2", "TH2", "TW2", "VN2" };
             _tier.choices = new List<string> { "ALL", "UNKNOWN", "UNRANKED", "IRON", "BRONZE", "SILVER", "GOLD", "PLATINUM", "EMERALD", "DIAMOND", "MASTER", "GRANDMASTER", "CHALLENGER", "MASTER+", "DIAMOND+" };
             _platform.SetValueWithoutNotify(vm.GetDraftPlatform(_platform.choices));
@@ -39,6 +43,8 @@ namespace TFTAnalyzer.Editor.UI.Collection
             _tier.RegisterValueChangedCallback(OnTextChanged);
             _queue.RegisterValueChangedCallback(OnNumberChanged);
             _maximum.RegisterValueChangedCallback(OnNumberChanged);
+            _saveReference.SetValueWithoutNotify(vm.SaveReference);
+            _saveReference.RegisterValueChangedCallback(OnSaveReferenceChanged);
             _start.clicked += Start;
             _cancel.clicked += Cancel;
             _configuration.clicked += Configuration;
@@ -50,6 +56,10 @@ namespace TFTAnalyzer.Editor.UI.Collection
 
         private void OnTextChanged(ChangeEvent<string> evt) => CaptureInput();
         private void OnNumberChanged(ChangeEvent<int> evt) => CaptureInput();
+        private void OnSaveReferenceChanged(ChangeEvent<bool> evt)
+        {
+            if (!_disposed && evt.target == _saveReference) _vm.SetSaveReference(evt.newValue);
+        }
         private void CaptureInput()
         {
             if (!_disposed && !_vm.IsBusy)
@@ -107,6 +117,37 @@ namespace TFTAnalyzer.Editor.UI.Collection
                 (progress.QuarantineReportSaved ? "보고서 저장됨" : progress.QuarantineReportFailed ? "보고서 저장 실패" :
                     progress.Quarantined == 0 ? "이번 보고서 없음" : busy ? "보고서 저장 대기" : "보고서 저장 확인 안 됨") +
                 (progress.QuarantineReportTruncated ? " · 격리 진단 상한 도달로 일부 누락 · 수집 중단" : "");
+            _saveReference.SetValueWithoutNotify(_vm.SaveReference);
+            // Shown only for a run that started with reference saving on; the checkbox state does not decide it.
+            var referenceLine = _tab.Q<Label>("collection-reference-counts");
+            referenceLine.text = progress.ReferenceEnabled ? DescribeReference(progress) : "";
+            referenceLine.EnableInClassList("tft-tab-hidden", !progress.ReferenceEnabled);
+        }
+
+        /// <summary>Separate reference counters; they never change the normal or incomplete-record lines above.</summary>
+        private static string DescribeReference(CollectionProgressViewModel progress)
+        {
+            var text = "참고 기록(패치 미확인, 확정 통계와 분리): " +
+                $"저장 {progress.ReferenceSaved} · 중복 {progress.ReferenceDuplicate} · 가득 참 {progress.ReferenceFull} · " +
+                $"거부 {progress.ReferenceRejected} · 실패 {progress.ReferenceFailed}";
+            if (progress.ReferenceRejected > 0)
+                text += "\n거부 사유: " + string.Join(" · ", progress.ReferenceRejectedByReason.Select(pair => pair.Key + " " + pair.Value));
+            if (progress.ReferenceLatchReason != ReferenceLatchReason.None)
+                text += "\n참고 저장 중단 원인: " + Latch(progress.ReferenceLatchReason) + " (이후 참고 후보는 실패로 셉니다)";
+            if (progress.ReferenceFull > 0)
+                text += "\n참고 기록은 최대 2,000경기·64MiB이며 자동 삭제하지 않습니다. 분석 탭의 '참고 기록 모두 삭제'로 비울 수 있습니다.";
+            return text;
+        }
+
+        private static string Latch(ReferenceLatchReason reason)
+        {
+            switch (reason)
+            {
+                case ReferenceLatchReason.Corrupt: return "참고 기록 손상";
+                case ReferenceLatchReason.KeyUnavailable: return "중복 판정 키 없음";
+                case ReferenceLatchReason.Unavailable: return "다른 Editor가 사용 중";
+                default: return "입출력 실패";
+            }
         }
 
         /// <summary>Formats reported category counts and states that additional causes may remain unconfirmed.</summary>
@@ -143,6 +184,7 @@ namespace TFTAnalyzer.Editor.UI.Collection
             _tier.UnregisterValueChangedCallback(OnTextChanged);
             _queue.UnregisterValueChangedCallback(OnNumberChanged);
             _maximum.UnregisterValueChangedCallback(OnNumberChanged);
+            _saveReference.UnregisterValueChangedCallback(OnSaveReferenceChanged);
             _start.clicked -= Start;
             _cancel.clicked -= Cancel;
             _configuration.clicked -= Configuration;

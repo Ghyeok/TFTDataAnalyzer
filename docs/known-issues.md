@@ -16,6 +16,10 @@
 - 해당 오류는 형식·필수 값·버전 문자열 등 여러 지점에서 발생할 수 있으므로 구체적인 원인을 단정하지 않는다. 버전 불일치로 판정된 경우는 필터 제외이지만, 파싱 오류가 먼저 발생하면 그 판정에 도달하지 않을 수 있다. 저장 단계 결함이나 자료 손상으로도 단정하지 않는다.
 - 사용자 승인 후 합성 안전 검증을 거쳐 단일 추가 진단을 수행했다. 해당 한 건은 세트 일치, game_version 타입/형식 오류 범주, data_version 1·2 외, 참가자 증강 항목 누락이 확인됐다. 증강 누락은 기존 필수 속성 계약과 충돌하지만 원래 5건 각각의 원인이나 최초 예외 위치는 미확정이다. 세부 근거는 [진단 계획](../Assets/Plan/Workflow/Cycles/2026-11-02-match-failure-diagnosis/refined/ImplementationPlan.md)에 기록한다. 추가 경기 요청은 중단한다. 원문을 남기지 않는 안전한 세부 진단과 필요한 승인 범위를 검토한 후에만 재개한다. 진단 스크립트는 `Library/TftAnalyzerValidation/riot-single-match-diagnostic.cs`이며 실제 사용자 자료를 포함하지 않는다.
 - 2026-11-16 1단계 형태 진단 실행: 승인된 비식별 진단 도구(PR #38)로 경기 20건을 1회 측정했다(요청 21회, 저장소·캐시·카탈로그 해시 불변). 20건 모두 `game_version`이 기존 정규식과 맞지 않아 릴리스를 추출할 수 없었고, `data_version`은 한 자리 값 6이며, 참가자 `augments` 필드가 없었다. 결과 분류는 `c_or_d`(`release_unextractable`)다. 최초 실패 5건이 같은 경로로 실패했는지는 경기 ID를 저장하지 않아 대응할 수 없으므로 원인은 여전히 확정하지 않는다. 다음은 2단계 기획이다. 근거: [체크포인트](../Assets/Plan/Workflow/Cycles/2026-11-16-real-match-analysis/Checkpoint.md), [집계 보고서](../Assets/Plan/Workflow/Cycles/2026-11-16-real-match-analysis/raw/match-shape-report-20261116T102829Z-20b8e538.json).
+- 2026-11-30 2단계(패치 미확인 참고 분석): 승인된 계획 5판에 따라 기능을 추가했다. 정상 경로가 받지 못하는 패치 미확인·증강 미제공 경기를 확정 통계와 분리된 참고 기록으로 저장하고, 기물·활성 시너지·아이템 단위의 참고 통계로 볼 수 있다([사용법](reference-analysis.md)).
+  - 기본값은 꺼짐이며 정상 저장 경로와 확정 통계는 바뀌지 않았다. 그래서 현재 응답의 정상 저장 실패는 계속된다.
+  - 합성 응답 테스트와 화면 검증만 거쳤다. 실제 응답으로 참고 저장이 성공하는지는 사용자가 참고 저장을 켜고 수집해야 확인할 수 있어 미확인이다.
+  - 근거: [2단계 구현 계획](../Assets/Plan/Workflow/Cycles/2026-11-16-real-match-analysis/refined/Phase2ImplementationPlan.md), [체크포인트](../Assets/Plan/Workflow/Cycles/2026-11-16-real-match-analysis/Checkpoint.md).
 
 ## KI-002: Unity 내부 빌드 프로세스 종료 후 검증 중단
 

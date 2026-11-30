@@ -123,6 +123,8 @@
                             <ui:Label text="티어는 호출자가 지정하는 기록 라벨이며 실제 랭크를 검증하지 않습니다." class="tft-wrapped-text" />
                             <ui:IntegerField name="collection-maximum" label="상세 시도 상한" class="tft-data-field" />
                             <ui:Label text="1–1,000개의 고유 경기 상세 조회를 시도합니다. 저장 성공 수의 상한을 목표로 반복하지 않습니다. ID 탐색은 최대 10페이지입니다." class="tft-wrapped-text" />
+                            <ui:Toggle name="collection-save-reference" label="패치 미확인 경기를 참고 기록으로 저장(확정 통계와 분리)" value="false" />
+                            <ui:Label name="collection-reference-guidance" text="참고 저장을 켜도 정상 경로 실패(증강 누락)는 그대로 실패로 집계됩니다. 불완전 수신 기록 저장도 그대로 일어나며 128건 상한에 도달하면 '상한 도달'이 늘어납니다. 실행 간 사전 중복 제외가 없어 반복 수집하면 같은 최신 경기를 다시 요청해 상세 요청 예산을 씁니다. 처음에는 적은 경기 수로 수집해 거부 사유를 확인해 주세요." class="tft-wrapped-text" />
                         </ui:VisualElement>
                         <ui:VisualElement class="tft-data-actions">
                             <ui:Button name="collection-start" text="조건 확인 후 수집" />
@@ -134,6 +136,7 @@
                         <ui:Label name="collection-rate-limit" class="tft-wrapped-text" />
                         <ui:Label name="collection-cancellation" class="tft-wrapped-text" />
                         <ui:Label name="collection-scan-limit" class="tft-wrapped-text" />
+                        <ui:Label name="collection-reference-counts" class="tft-wrapped-text" />
                         <ui:Foldout name="collection-incomplete-records" text="불완전 수신 기록" value="false" class="tft-data-section">
                             <ui:Label text="추가 확인 필요 · 정상 통계 제외. 기록은 직접 선택해 삭제할 수 있습니다." class="tft-wrapped-text" />
                             <ui:Button name="incomplete-refresh" text="기록 새로 확인" />
@@ -188,6 +191,29 @@
                         <ui:Button name="analysis-export" text="필터 결과 전체를 개인 연구용 CSV로 저장" />
                         <ui:Label name="analysis-export-status" class="tft-wrapped-text" />
                         <ui:Label text="CSV에는 현재 필터에 맞는 모든 페이지의 허용된 지표만 포함합니다. 비율 차단 시 분자·분모·비율·신뢰구간을 비웁니다." class="tft-wrapped-text" />
+                        <ui:Foldout name="reference-analysis" text="참고 분석 — 패치 미확인" value="false" class="tft-data-section">
+                            <ui:Label name="reference-warnings" class="tft-wrapped-text" />
+                            <ui:Label name="reference-collection-notice" class="tft-wrapped-text" />
+                            <ui:Label name="reference-status" class="tft-data-status tft-wrapped-text" />
+                            <ui:VisualElement name="reference-controls" class="tft-data-section">
+                                <ui:DropdownField name="reference-scope" label="범위(세트·큐·지역·티어 구간·data_version)" class="tft-data-field" />
+                                <ui:DropdownField name="reference-kind" label="종류" class="tft-data-field" />
+                            </ui:VisualElement>
+                            <ui:Label name="reference-names" class="tft-wrapped-text" />
+                            <ui:Label name="reference-summary" class="tft-wrapped-text" />
+                            <ui:Label text="포함 보드 단위로 셉니다. 유효 하한(위 최소 표본 수와 100 중 큰 값)에 못 미치는 항목은 포함 보드·포함 경기 수만 표시하고 평균·비율·구간을 숨깁니다. 정상 통계보다 엄격한 의도된 차이입니다." class="tft-wrapped-text" />
+                            <ui:VisualElement name="reference-rows" />
+                            <ui:VisualElement class="tft-data-actions">
+                                <ui:Button name="reference-rows-previous" text="이전" />
+                                <ui:Label name="reference-rows-page" />
+                                <ui:Button name="reference-rows-next" text="다음" />
+                            </ui:VisualElement>
+                            <ui:VisualElement class="tft-data-actions">
+                                <ui:Button name="reference-refresh" text="참고 기록 다시 읽기" />
+                                <ui:Button name="reference-delete-all" text="참고 기록 모두 삭제" />
+                            </ui:VisualElement>
+                            <ui:Label name="reference-delete-status" class="tft-wrapped-text" />
+                        </ui:Foldout>
                     </ui:VisualElement>
                 </ui:ScrollView>
             </ui:VisualElement>

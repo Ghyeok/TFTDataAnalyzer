@@ -13,6 +13,7 @@ using TFTAnalyzer.Analytics;
 using TFTAnalyzer.Domain;
 using TFTAnalyzer.Editor.Ingestion;
 using TFTAnalyzer.Editor.Persistence;
+using TFTAnalyzer.Editor.Reference;
 using TFTAnalyzer.Editor.RiotApi;
 using TFTAnalyzer.Editor.UI;
 using TFTAnalyzer.Editor.UI.Analysis;
@@ -28,6 +29,8 @@ using UnityEngine.UIElements;
 public static class AnalysisScopedVisualValidation
 {
     private static IntPtr[] _nativeBaseline = Array.Empty<IntPtr>();
+    // The exact frame this run raised to HWND_TOPMOST; cleared again before Close.
+    private static IntPtr _topmostHandle = IntPtr.Zero;
     private const string Prefix = "TftAnalyzerAnalysisValidation_";
     private static string Root => Path.Combine(Path.GetDirectoryName(Application.dataPath), "Library/TftAnalyzerValidation");
     private static string OwnershipPath => Path.Combine(Root, "analysis-visual-owned.json");
@@ -37,6 +40,8 @@ public static class AnalysisScopedVisualValidation
     public static Task<object> RunMinimumSamples() => Execute(false, false, true);
     public static Task<object> RunFailureProbe() => Execute(true, false);
     public static Task<object> RunInitializationFailureProbe() => Execute(false, true);
+    /// <summary>Reference section: six states x 940/500px from an injected synthetic source; the real store is never opened.</summary>
+    public static Task<object> RunReference() => ExecuteReference();
 
     public static object CleanupLastOwned()
     {
@@ -88,6 +93,7 @@ public static class AnalysisScopedVisualValidation
         var before = WindowIds();
         var beforeContainers = ContainerIds();
         _nativeBaseline = NativeEditorWindows();
+        _topmostHandle = IntPtr.Zero;
         var id = 0;
         var name = Prefix + Guid.NewGuid().ToString("N");
         var showAttempted = false;
@@ -99,6 +105,7 @@ public static class AnalysisScopedVisualValidation
         var failure = "";
         var cleanupFailure = "";
         var stage = "BeforeCreate";
+        var topmostRelease = "NotApplied";
         var expectedFailureObserved = false;
         OfflineCollection.Calls = 0;
         var fake = new SyntheticAnalysis();
@@ -199,6 +206,7 @@ public static class AnalysisScopedVisualValidation
                 try { analysis?.Dispose(); } catch { cleanupFailure = "AnalysisDisposeFailed"; }
                 try { collection?.Dispose(); } catch { cleanupFailure += " CollectionDisposeFailed"; }
                 try { data?.Dispose(); } catch { cleanupFailure += " DataDisposeFailed"; }
+                topmostRelease = ReleaseTopmost();
                 try { ReleaseOwned(window, showAttempted); } catch { cleanupFailure += " OwnedWindowCloseFailed"; }
                 finally
                 {
@@ -218,6 +226,7 @@ public static class AnalysisScopedVisualValidation
         var report = new
         {
             Passed = cleanupFailure == "" && OfflineCollection.Calls == 0 && remaining == 0 && missing.Length == 0 && added.Length == 0 && restored &&
+                (topmostRelease == "Released" || topmostRelease == "NotApplied") &&
                 addedContainers.Length == 0 && missingContainers.Length == 0 &&
                 ((failBeforeShow || failAfterShow) ? expectedFailureObserved : failure == "" && captures.Count == 6),
             Failure = failure, CleanupFailure = cleanupFailure, Stage = stage,
@@ -228,12 +237,347 @@ public static class AnalysisScopedVisualValidation
             BeforeContainerIds = beforeContainers, AfterContainerIds = afterContainers,
             AddedContainers = addedContainers, MissingContainers = missingContainers,
             OwnedWindowsRemaining = remaining, ExistingWindowsPreserved = missing.Length == 0,
-            OriginalFocusRestored = restored, PixelVisualReviewRequired = true, Captures = captures.ToArray()
+            OriginalFocusRestored = restored, TopmostRelease = topmostRelease,
+            PixelVisualReviewRequired = true, Captures = captures.ToArray()
         };
         var file = failBeforeShow ? "analysis-visual-initialization-failure-cleanup.json" :
             failAfterShow ? "analysis-visual-failure-cleanup.json" : minimumSettings ? "analysis-minimum-visual-final.json" : "analysis-visual-final.json";
         File.WriteAllText(Path.Combine(Root, file), JsonConvert.SerializeObject(report, Formatting.Indented));
         return report;
+    }
+
+    private static readonly string[] ReferenceStates = { "collapsed", "expanded-table", "below-floor", "empty", "corrupt", "keyless" };
+
+    /// <summary>Same ownership, native-frame, focus and cleanup contract as <see cref="Execute"/>, for the reference section.</summary>
+    private static async Task<object> ExecuteReference()
+    {
+        Directory.CreateDirectory(Root);
+        var focus = EditorWindow.focusedWindow;
+        var focusId = focus == null ? 0 : focus.GetInstanceID();
+        var before = WindowIds();
+        var beforeContainers = ContainerIds();
+        _nativeBaseline = NativeEditorWindows();
+        _topmostHandle = IntPtr.Zero;
+        var realReference = Path.Combine(Path.GetDirectoryName(Application.dataPath), "Library", "TftAnalyzerStore", "reference");
+        var realTreeBefore = MetadataTree(realReference);
+        var id = 0;
+        var name = Prefix + Guid.NewGuid().ToString("N");
+        var showAttempted = false;
+        TftDataAnalyzerWindow window = null;
+        DataManagerViewModel data = null;
+        AnalysisViewModel analysis = null;
+        CollectionViewModel collection = null;
+        var captures = new List<object>();
+        var failure = "";
+        var cleanupFailure = "";
+        var stage = "BeforeCreate";
+        var topmostRelease = "NotApplied";
+        var sourceIsSynthetic = false;
+        var targetVisibility = new List<bool>();
+        var normalApplications = 0;
+        OfflineCollection.Calls = 0;
+        var fake = new SyntheticAnalysis();
+        var source = new NoReferenceStore();
+        using (var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(45)))
+        {
+            try
+            {
+                window = ScriptableObject.CreateInstance<TftDataAnalyzerWindow>();
+                id = window.GetInstanceID();
+                window.name = name;
+                WriteOwnership(id, name, before, beforeContainers, focusId, false);
+                data = new DataManagerViewModel(new SyntheticCatalogs(fake.Catalog, fake.Identity));
+                analysis = new AnalysisViewModel(fake);
+                collection = new CollectionViewModel(new OfflineCollection());
+                Inject(window, "_dataManager", data);
+                Inject(window, "_analysis", analysis);
+                Inject(window, "_collection", collection);
+                // The window builds its reference model from this source; no default store is created.
+                Inject(window, "_referenceSource", source);
+                Inject(window, "selectedTab", "analysis-tab");
+                window.titleContent = new GUIContent("TFT Reference Validation");
+                showAttempted = true;
+                WriteOwnership(id, name, before, beforeContainers, focusId, true);
+                window.Show();
+                stage = "Shown";
+                window.position = new Rect(80, 80, 940, 700);
+                window.Focus();
+                await Settle(window, id, name, deadline.Token);
+                window.CreateGUI();
+                window.rootVisualElement.Q<ListView>("catalog-list").SetSelection(0);
+                await Settle(window, id, name, deadline.Token);
+                var model = Field(window, "_reference");
+                sourceIsSynthetic = model != null && ReferenceEquals(Field(model, "_source"), source);
+                if (!sourceIsSynthetic) throw new InvalidOperationException("ReferenceSourceNotInjected");
+                foreach (var width in new[] { 940, 500 })
+                {
+                    window.position = new Rect(80, 80, width, 700);
+                    window.Focus();
+                    var root = window.rootVisualElement;
+                    var foldout = root.Q<Foldout>("reference-analysis");
+                    var scroll = root.Q<ScrollView>("analysis-scroll");
+                    var minimum = root.Q<IntegerField>("analysis-minimum-samples");
+                    foreach (var state in ReferenceStates)
+                    {
+                        stage = "Reference" + width + "-" + state;
+                        source.Scenario = state == "empty" ? "Empty" : state == "corrupt" ? "Corrupt" : state == "keyless" ? "Keyless" : "Ready";
+                        int? expectedReads = null;
+                        if (state == "collapsed")
+                        {
+                            // First collapsed capture: no read at all; later ones: no read added after collapsing.
+                            expectedReads = width == 940 ? 0 : source.Reads;
+                            foldout.value = false;
+                        }
+                        else
+                        {
+                            if (!foldout.value) foldout.value = true;
+                            // The reference floor follows the minimum the normal table actually applied
+                            // (Snapshot.MinimumSamples), not the draft input: change the input, then apply it with the
+                            // same synthetic refresh the default mode uses, and confirm the applied value.
+                            var normalTarget = state == "below-floor" ? 200 : 100;
+                            if (analysis.Snapshot?.MinimumSamples != normalTarget)
+                            {
+                                minimum.value = normalTarget;
+                                await analysis.RefreshAsync();
+                                normalApplications++;
+                                if (analysis.Snapshot?.MinimumSamples != normalTarget) throw new InvalidOperationException("NormalMinimumNotApplied");
+                            }
+                            if (state != "below-floor") await InvokeTask(model, "RefreshAsync");
+                        }
+                        await WaitIdle(model, deadline.Token);
+                        // Layout first, then align the state's target to the viewport top twice: the scroll range and
+                        // bounds are stale right after a foldout or content change.
+                        window.Focus();
+                        await Settle(window, id, name, deadline.Token);
+                        for (var pass = 0; pass < 2; pass++)
+                        {
+                            AlignTop(scroll, ReferenceAlignTarget(root, state));
+                            window.Focus();
+                            await Settle(window, id, name, deadline.Token);
+                        }
+                        var targets = ReferenceVisibleTargets(root, state);
+                        var visible = targets.Length > 0 && targets.All(target => InViewport(scroll, target));
+                        targetVisibility.Add(visible);
+                        captures.Add(CaptureReference(window, width, state, source, scroll, targets, visible, expectedReads,
+                            analysis.Snapshot?.MinimumSamples));
+                    }
+                }
+            }
+            catch (OperationCanceledException) { failure = "ValidationDeadlineOrAbort"; }
+            catch (Exception exception) { failure = "VisualValidationFailed:" + exception.GetType().Name + ":" + stage; }
+            finally
+            {
+                try { analysis?.Dispose(); } catch { cleanupFailure = "AnalysisDisposeFailed"; }
+                try { collection?.Dispose(); } catch { cleanupFailure += " CollectionDisposeFailed"; }
+                try { data?.Dispose(); } catch { cleanupFailure += " DataDisposeFailed"; }
+                topmostRelease = ReleaseTopmost();
+                try { ReleaseOwned(window, showAttempted); } catch { cleanupFailure += " OwnedWindowCloseFailed"; }
+                finally
+                {
+                    try { if (focus != null) focus.Focus(); }
+                    catch { cleanupFailure += " OriginalFocusRestoreFailed"; }
+                }
+            }
+        }
+        var after = WindowIds();
+        var afterContainers = ContainerIds();
+        var added = after.Except(before).ToArray();
+        var missing = before.Except(after).ToArray();
+        var addedContainers = afterContainers.Except(beforeContainers).ToArray();
+        var missingContainers = beforeContainers.Except(afterContainers).ToArray();
+        var remaining = after.Contains(id) ? 1 : 0;
+        var restored = focusId == 0 || (focus != null && EditorWindow.focusedWindow == focus);
+        var realTreeAfter = MetadataTree(realReference);
+        var report = new
+        {
+            Passed = cleanupFailure == "" && failure == "" && captures.Count == 12 && sourceIsSynthetic &&
+                targetVisibility.Count == 12 && targetVisibility.All(value => value) && topmostRelease == "Released" &&
+                // Normal loads now happen only to apply the minimum (synthetic service, no store): exactly one per application.
+                realTreeBefore == realTreeAfter && OfflineCollection.Calls == 0 && fake.LoadCalls == normalApplications &&
+                remaining == 0 && missing.Length == 0 && added.Length == 0 && restored &&
+                addedContainers.Length == 0 && missingContainers.Length == 0,
+            Failure = failure, CleanupFailure = cleanupFailure, Stage = stage,
+            SyntheticDataOnly = true, NoReferenceStore = true, NormalMinimumApplications = normalApplications,
+            // "Not opened" evidence: the window's reference model holds the injected synthetic source (no
+            // ReferenceStoreSource was built) and every read/delete went to that source.
+            SourceIsSynthetic = sourceIsSynthetic, SyntheticSourceReads = source.Reads, SyntheticSourceDeletes = source.Deletes,
+            RealStoreNotOpenedEvidence = "SourceIsSynthetic and SyntheticSourceReads",
+            // "Not changed" evidence only: a metadata listing (names, sizes, write times) cannot prove a file was not opened.
+            RealReferenceStoreMetadataBefore = realTreeBefore, RealReferenceStoreMetadataAfter = realTreeAfter,
+            RealReferenceStoreUnchanged = realTreeBefore == realTreeAfter,
+            LoadCalls = fake.LoadCalls, CollectionCalls = OfflineCollection.Calls,
+            BeforeIds = before, OwnedIds = new[] { id }, AfterIds = after,
+            AddedWindowIds = added, MissingWindowIds = missing,
+            BeforeContainerIds = beforeContainers, AfterContainerIds = afterContainers,
+            AddedContainers = addedContainers, MissingContainers = missingContainers,
+            OwnedWindowsRemaining = remaining, ExistingWindowsPreserved = missing.Length == 0,
+            OriginalFocusRestored = restored, TopmostRelease = topmostRelease,
+            AllTargetsVisible = targetVisibility.Count == 12 && targetVisibility.All(value => value),
+            TargetVisibilityBasis = "layout bounds within ScrollView viewport; not pixel-verified",
+            PixelVisualReviewRequired = true, Captures = captures.ToArray()
+        };
+        File.WriteAllText(Path.Combine(Root, "analysis-reference-visual-final.json"), JsonConvert.SerializeObject(report, Formatting.Indented));
+        return report;
+    }
+
+    /// <summary>
+    /// Names, sizes and write times only, for "no change" evidence; it does not prove the store was not opened.
+    /// "absent" when the directory does not exist.
+    /// </summary>
+    private static string MetadataTree(string directory)
+    {
+        if (!Directory.Exists(directory)) return "absent";
+        var lines = Directory.GetFileSystemEntries(directory, "*", SearchOption.AllDirectories).OrderBy(p => p, StringComparer.Ordinal)
+            .Select(p => p.Substring(directory.Length) + ":" + (File.Exists(p) ? new FileInfo(p).Length.ToString() : "dir") + ":" +
+                File.GetLastWriteTimeUtc(p).Ticks.ToString());
+        return ContentHasher.Sha256Hex(string.Join("\n", lines));
+    }
+
+    private static object Field(object owner, string field) =>
+        owner.GetType().GetField(field, BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(owner);
+
+    private static async Task InvokeTask(object owner, string method)
+    {
+        var task = owner.GetType().GetMethod(method, BindingFlags.NonPublic | BindingFlags.Instance, null, Type.EmptyTypes, null)
+            ?.Invoke(owner, null) as Task;
+        if (task == null) throw new InvalidOperationException("ReferenceModelMethodUnavailable");
+        await task;
+    }
+
+    private static async Task WaitIdle(object model, CancellationToken token)
+    {
+        var busy = model.GetType().GetProperty("IsBusy", BindingFlags.NonPublic | BindingFlags.Instance);
+        while ((bool)busy.GetValue(model)) await Task.Delay(50, token);
+    }
+
+    /// <summary>The element aligned to the viewport top for each captured state.</summary>
+    private static VisualElement ReferenceAlignTarget(VisualElement root, string state)
+    {
+        if (state == "collapsed") return root.Q<Foldout>("reference-analysis");
+        if (state == "expanded-table" || state == "below-floor") return root.Q("reference-rows");
+        return root.Q<Label>("reference-status");
+    }
+
+    /// <summary>Elements that must lie inside the ScrollView viewport for the capture to show its state.</summary>
+    private static VisualElement[] ReferenceVisibleTargets(VisualElement root, string state)
+    {
+        var metrics = root.Q("reference-rows").Query<Label>("reference-row-metrics").ToList();
+        switch (state)
+        {
+            case "collapsed": return new VisualElement[] { root.Q<Foldout>("reference-analysis") };
+            // First row's metric line through the last row: average, Top4, win and interval lines all visible.
+            case "expanded-table":
+            case "below-floor": return metrics.Count == 0 ? new VisualElement[0] : new VisualElement[] { metrics.First(), metrics.Last() };
+            case "keyless":
+                return metrics.Count == 0 ? new VisualElement[] { root.Q<Label>("reference-status") }
+                    : new VisualElement[] { root.Q<Label>("reference-status"), metrics.First() };
+            default: return new VisualElement[] { root.Q<Label>("reference-status") };
+        }
+    }
+
+    /// <summary>Displayed, laid out and fully inside the ScrollView's content viewport (1px tolerance).</summary>
+    private static bool InViewport(ScrollView scroll, VisualElement target)
+    {
+        if (target == null || target.resolvedStyle.display == DisplayStyle.None) return false;
+        var viewport = scroll.contentViewport.worldBound;
+        var bounds = target.worldBound;
+        return bounds.height > 0 && bounds.yMin >= viewport.yMin - 1 && bounds.yMax <= viewport.yMax + 1 &&
+               bounds.xMin >= viewport.xMin - 1 && bounds.xMin < viewport.xMax && bounds.xMax <= viewport.xMax + 1;
+    }
+
+    private static object CaptureReference(TftDataAnalyzerWindow window, int width, string state, NoReferenceStore source,
+        ScrollView scroll, VisualElement[] targets, bool targetVisible, int? expectedReads, int? appliedNormalMinimum)
+    {
+        var root = window.rootVisualElement;
+        var foldout = root.Q<Foldout>("reference-analysis");
+        var status = root.Q<Label>("reference-status").text;
+        var summary = root.Q<Label>("reference-summary").text;
+        var rows = root.Q("reference-rows").Query<Label>().ToList().Select(label => label.text).ToArray();
+        var warnings = root.Q<Label>("reference-warnings").text.Split('\n');
+        var expectedOpen = state != "collapsed";
+        if (foldout.value != expectedOpen || foldout.text != "참고 분석 — 패치 미확인" || warnings.Length != 7)
+            throw new InvalidOperationException("ReferenceSectionContractMissing");
+        if (state == "collapsed" && (!expectedReads.HasValue || source.Reads != expectedReads.Value))
+            throw new InvalidOperationException("CollapsedSectionRead");
+        if (state == "expanded-table" && (!rows.Any(text => text.Contains("평균 순위")) || !summary.Contains("날짜 미제공")))
+            throw new InvalidOperationException("ReferenceTableMissing");
+        if (state == "below-floor" && (rows.Any(text => text.Contains("평균 순위 ")) || !rows.Any(text => text.Contains("숨김"))))
+            throw new InvalidOperationException("BelowFloorNotHidden");
+        if (state == "empty" && !status.Contains("참고 기록이 없습니다")) throw new InvalidOperationException("EmptyStateMissing");
+        if (state == "corrupt" && !status.Contains("손상")) throw new InvalidOperationException("CorruptStateMissing");
+        if (state == "keyless" && !status.Contains("중복 판정 키가 없어")) throw new InvalidOperationException("KeylessStateMissing");
+        var rect = window.position;
+        var height = (int)root.panel.visualTree.worldBound.height;
+        if (height <= 0 || (int)rect.width != width) throw new InvalidOperationException("CaptureGeometryInvalid");
+        var path = Path.Combine(Root, "analysis-reference-window-" + width + "-" + state + ".png");
+        var texture = new Texture2D(width, height, TextureFormat.RGB24, false);
+        try
+        {
+            texture.SetPixels(InternalEditorUtility.ReadScreenPixel(new Vector2(rect.x, rect.y), width, height));
+            texture.Apply();
+            File.WriteAllBytes(path, texture.EncodeToPNG());
+        }
+        finally { UnityEngine.Object.DestroyImmediate(texture); }
+        var footer = root.Q<Label>("historical-data-disclaimer");
+        return new
+        {
+            Path = path, Width = width, Height = height, State = state, SourceReads = source.Reads, ExpectedReads = expectedReads,
+            AppliedNormalMinimum = appliedNormalMinimum,
+            TargetVisible = targetVisible, TargetBounds = targets.Select(target => target?.worldBound.ToString()).ToArray(),
+            ViewportBounds = scroll.contentViewport.worldBound.ToString(), ScrollOffset = scroll.scrollOffset.ToString(),
+            ScrollMaximum = scroll.verticalScroller.highValue,
+            Expanded = foldout.value, Status = status, Summary = summary, Rows = rows, Warnings = warnings,
+            Names = root.Q<Label>("reference-names").text, FoldoutBounds = foldout.worldBound.ToString(),
+            FooterText = footer.text, FooterBounds = footer.worldBound.ToString(), PixelVisualReviewRequired = true
+        };
+    }
+
+    /// <summary>
+    /// Synthetic reference source: canonical fabricated lines restored through the product's own strict decoder.
+    /// It never touches the file system, so the real Library reference store is never opened.
+    /// </summary>
+    private sealed class NoReferenceStore : IReferenceSource
+    {
+        public string Scenario = "Ready";
+        public int Reads, Deletes;
+        public ReferenceReadResult Read(CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            Reads++;
+            var status = Scenario == "Empty" ? ReferenceReadStatus.Empty : Scenario == "Corrupt" ? ReferenceReadStatus.Corrupt : ReferenceReadStatus.Ready;
+            var records = status == ReferenceReadStatus.Ready ? Records() : new ReferenceMatchRecord[0];
+            return (ReferenceReadResult)Activator.CreateInstance(typeof(ReferenceReadResult), BindingFlags.Instance | BindingFlags.NonPublic, null,
+                new object[] { status, Scenario != "Keyless" && status == ReferenceReadStatus.Ready, records }, null);
+        }
+        public ReferenceDeleteResult DeleteAll(CancellationToken token) { Deletes++; throw new InvalidOperationException("VisualValidationNeverDeletes"); }
+
+        private static JObject Unit(string id, string item) => new JObject
+            { ["id"] = id, ["tier"] = 2, ["items"] = item == null ? new JArray() : new JArray(item) };
+
+        private static ReferenceMatchRecord[] Records()
+        {
+            var decode = typeof(ReferenceMatchRecord).Assembly.GetType("TFTAnalyzer.Editor.Reference.ReferenceMatchJson", true)
+                .GetMethod("Deserialize", BindingFlags.Static | BindingFlags.NonPublic);
+            return Enumerable.Range(0, 13).Select(index =>
+            {
+                var line = new JObject
+                {
+                    ["schema"] = 1,
+                    ["key"] = ContentHasher.Sha256Hex("fabricated-reference-visual-" + index),
+                    ["set"] = 18, ["queue"] = 1100, ["region"] = "asia", ["tierBucket"] = "ALL", ["dataVersion"] = "6",
+                    ["playedDayUtc"] = index == 0 ? JValue.CreateNull() : new JValue("2026-11-" + (10 + index % 10).ToString("00")),
+                    ["participants"] = new JArray(Enumerable.Range(1, 8).Select(place => new JObject
+                    {
+                        ["placement"] = place,
+                        ["units"] = place == 1
+                            ? new JArray(Unit("VISUAL_Unit1", "VISUAL_Item"), Unit("VISUAL_Unit2", null))
+                            : new JArray(Unit("VISUAL_Unit1", "VISUAL_Item")),
+                        ["traits"] = new JArray(new JObject { ["id"] = "VISUAL_Trait", ["tier"] = 1 })
+                    }))
+                }.ToString(Formatting.None);
+                return (ReferenceMatchRecord)decode.Invoke(null, new object[] { line });
+            }).ToArray();
+        }
     }
 
     private static void WriteOwnership(int id, string name, int[] before, int[] containers, int focus, bool shown)
@@ -275,6 +619,25 @@ public static class AnalysisScopedVisualValidation
             throw new InvalidOperationException("OwnedNativeIdentityAmbiguous");
         if (!SetWindowPos(added[0], new IntPtr(-1), 0, 0, 0, 0, 0x0013))
             throw new InvalidOperationException("OwnedNativeVisibilityUnavailable");
+        _topmostHandle = added[0];
+    }
+
+    /// <summary>
+    /// Clears HWND_TOPMOST (HWND_NOTOPMOST = -2, SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE) before Close, only on the handle
+    /// this run raised and only while it is still the single frame added after the baseline. Returns "NotApplied",
+    /// "Released", "SkippedNotOwned" or "Failed".
+    /// </summary>
+    private static string ReleaseTopmost()
+    {
+        if (_topmostHandle == IntPtr.Zero) return "NotApplied";
+        try
+        {
+            var added = NativeEditorWindows().Except(_nativeBaseline).ToArray();
+            if (added.Length != 1 || added[0] != _topmostHandle) return "SkippedNotOwned";
+            return SetWindowPos(_topmostHandle, new IntPtr(-2), 0, 0, 0, 0, 0x0013) ? "Released" : "Failed";
+        }
+        catch { return "Failed"; }
+        finally { _topmostHandle = IntPtr.Zero; }
     }
 
     private static IntPtr[] NativeEditorWindows()

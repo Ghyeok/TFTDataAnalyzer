@@ -1,6 +1,56 @@
 # 실제 경기 분석 지원 체크포인트
 
-2026-11-30 2단계 기획 승인(현재 위치): 사용자가 [Phase2ImplementationPlan.md](refined/Phase2ImplementationPlan.md) **5판을 승인**했다. 선택지는 "승인만 기록"이었다. 워크플로 §3.1의 기획 단계는 이것으로 끝났다.
+2026-11-30 검수 경로 변경, Claude Code 리뷰 반영(현재 위치): CodeRabbit 재검수 요청이 무료 한도로 처리되지 않았다. 사용자가 "코드 리뷰에 병목이 너무 심하기 때문에 CodeRabbit 자동 검수를 없애고 Claude Code의 내부 코드 리뷰로 대체해줘"라고 지시했다.
+
+- 규칙 변경은 [PR #47](https://github.com/Ghyeok/TFTDataAnalyzer/pull/47)로 main `979c245`에 병합했다. 현행 규칙: 기능·데이터·설정 PR은 최신 head에 `/code-review`(중요 PR은 high)를 실행하고, 반영 뒤 다시 리뷰해 새 정확성 지적 0이면 병합한다.
+- PR #46 `/code-review high`(`5689a32`): 차단 없음, nit 5건. 9차 `8e7e2ef`·`80fee58`로 반영했다. 관련 461/461.
+- 최종 전체 EditMode(`80fee58`): 1,699 중 통과 1,695, 실패 0, 건너뜀 4. `[Explicit]` 실행 0.
+- 재리뷰(`90cfa68`): 차단 정확성 결함 0, nit 4건. 3건은 10차 `be1a3eb`로 반영했다. 1건(비 Windows 도구 오탐)은 기록만 한다. 하한 미달 상태 캡처 도구는 11차 `dd43ee7`로 고쳤다.
+- 최종 전체 EditMode(`dd43ee7`): 1,703 중 통과 1,699, 실패 0, 건너뜀 4. GUI 재검증(수집 2모드, 분석 2모드) 통과.
+- 마지막 `/code-review high`(`4b99cf2`): 차단 정확성 결함 0, nit 4건. 리뷰 병목을 고려해 코드는 바꾸지 않고 사용법 문서의 알려진 제한으로 기록했다. 병합 조건을 충족했다.
+- 다음: 미해결 CodeRabbit 스레드를 처리 내역과 함께 해결 → PR #46 병합 → Notion 13번 페이지 → 사용자 최종 승인.
+- 사용량(누적): 구현 812,073, 독립 검수 424,180, `/code-review` 1회 225,533 토큰.
+
+2026-11-30 PR #46 CodeRabbit 반영: [PR #46](https://github.com/Ghyeok/TFTDataAnalyzer/pull/46)의 첫 CodeRabbit 검수(`d5f5384`)가 의견 10건(Major 1, Minor 9)을 냈다.
+
+- 모두 유효하다고 판단해 반영했다: `e6b19fc`, `c8f58c0`, `14ed25b`. 독립 검수 4차 approve 뒤 P3 2건은 `7af01e1`로 반영했다.
+- 계획 §4에 날짜를 붙인 이탈 2건(세대 표식, 모두 삭제 시 잠금·디렉터리 유지)을 기록했다.
+- 테스트 255/255와 99/99, 화면 재검증 통과. 분석 첫 실행 1회 실패는 원인 미확정이며, 1회 재실행해 통과했다. 상세는 QA 보고에 있다.
+- 다음: 문서 커밋 → push → `@coderabbitai review` 재요청 → 최신 head 결과 확인(5분 간격) → 병합 → Notion.
+
+2026-11-30 2단계 개발·QA 완료, PR 검수 단계: 브랜치 `claude/ki003-phase2-reference`의 구현 HEAD는 `ed6db17`이다(문서 커밋은 그 위에 있다). 단계는 개발 → QA → PR 검수다.
+
+- 구현: 같은 구현 서브에이전트가 1~6차로 진행했다(`opus`·high, 누적 토큰 726,490).
+  - 1차 TODO 1·2·3·4·6
+  - 2차 TODO 5·7, 키 재확인, 검수 반영
+  - 3~6차 검수 P3와 화면 검증 도구 보강
+- 독립 코드검수(`opus`·high, 누적 토큰 397,039): 3회 모두 approve, P1·P2 0. P3 18건은 모두 반영했다.
+- 테스트
+  - 전체 EditMode `e8b1d2e`: 1,676 중 통과 1,672, 실패 0, 건너뜀 4(Explicit 2 미실행, 링크 권한 Ignored 2). 이전 1,350건 이름 누락 0.
+  - 그 뒤 제품 변경은 관련 14개 클래스 323/323. 모든 실행에서 Riot env를 제거했고 `[Explicit]` 실행은 0이다.
+- 화면 검증: Master가 작업트리 GUI Editor로 실행했다. 최종 재실행에서 분석 `-Reference` 12장과 수집 `-ReferenceOption` 3장 모두 Passed, 회귀 4모드도 통과했다. PNG를 직접 확인했다.
+  - 실행 중 발견한 문제 2건(대상이 화면 밖, 다른 앱 화면 캡처)은 도구에 정렬·가시성 판정·소유 frame 최상위를 넣어 고쳤다. 다른 앱이 찍힌 PNG는 즉시 지웠다.
+- 문서(TODO 9 일부): `docs/reference-analysis.md`를 새로 썼고 README와 known-issues KI-003을 갱신했다. Notion은 병합 후에 한다.
+- 기록: [개발 보고](refined/Phase2DevelopmentReport.md), [QA 보고](refined/Phase2QAReport.md), [구현 기록](raw/Phase2Implementer.md), [검수 기록](raw/Phase2Reviewer.md).
+- 다음: push → PR → 공용 파서·저장소·개인정보 관련 중요 PR이므로 `@coderabbitai review` 수동 요청 → 5분 간격으로 최신 head 검수 확인 → 지적 반영 → 병합 → Notion 새 페이지.
+- 미검증: 실제 응답으로 참고 저장이 성공하는지(사용자 수집 필요), 64MiB 규모 시간, 도메인 리로드 중 잠금 해제.
+- 부작용: batch 테스트가 `%LOCALAPPDATA%\Unity\Editor\Editor.log`를 덮어썼다.
+
+2026-11-30 2단계 개발 시작: 승인 기록 직후 목표 종료 확인 훅이 개발까지를 목표 범위로 봐서 종료를 막았다. Master가 사용자에게 다시 묻자 사용자가 "지금 개발 시작"을 선택했다. 단계를 기획에서 **개발**로 전환한다.
+
+- 승인 범위: [Phase2ImplementationPlan.md](refined/Phase2ImplementationPlan.md) 5판의 TODO 1~8. TODO 9(문서·Notion)는 병합 후에 한다. 실제 Riot API 호출은 미승인이며, 구현 후 실제 수집은 사용자가 UI로 직접 한다.
+- 작업트리: 1단계 작업트리 `Library/wt/ki003`를 재사용한다. 병합이 끝난 브랜치였고 변경이 0이었으며, Unity Library 캐시를 다시 쓰기 위해서다. main `e40b06a`에서 `core.autocrlf=false`로 새 브랜치 `claude/ki003-phase2-reference`로 전환했고, 작업트리와 blob 모두 CR 0을 확인했다.
+- 역할
+  - 개발 리드: Master(재위임 금지).
+  - 구현: Claude 서브에이전트 `opus`·high. TDD로 두 번에 나눠 진행한다(1차 TODO 1·2·3·4·6, 2차 TODO 5·7).
+  - 독립 코드검수: 별도 Claude 서브에이전트 `opus`·high, 읽기 전용.
+  - QA: Master가 TODO와 diff·테스트·산출물을 대조한다.
+- 테스트 규칙: 작업트리에서 batch `unity test --non-interactive --mode EditMode`를 클래스 필터로 실행한다. 매번 `RIOT_API_KEY`·`RIOT_TFT_SEED_PUUIDS`를 제거하고, XML에서 `[Explicit]` 실행 0을 확인한다. batch가 다시 저장한 `ProjectSettings/*.asset`은 커밋 전에 되돌린다.
+- 화면 캡처(TODO 5의 PNG)에는 이 프로젝트의 Editor 연결이 필요하다. 지금은 연결된 Editor가 다른 프로젝트(3RailCoop)뿐이다. 캡처 방법은 구현 뒤 정한다.
+- 변경하면 안 되는 것: 사용자 작업트리의 `Assets/DefaultVolumeProfile.asset`·`start-claude.bat`, 기존 관측·불완전 기록·카탈로그·인덱스, API 키.
+- 재개 시 첫 행동: 구현 에이전트의 진행·커밋을 작업트리 `git log`로 확인하고, 1차가 끝났으면 2차를 지시한다.
+
+2026-11-30 2단계 기획 승인: 사용자가 [Phase2ImplementationPlan.md](refined/Phase2ImplementationPlan.md) **5판을 승인**했다. 선택지는 "승인만 기록"이었다. 워크플로 §3.1의 기획 단계는 이것으로 끝났다.
 
 - 기록: 5판과 A 4판 재확인은 [PR #44](https://github.com/Ghyeok/TFTDataAnalyzer/pull/44)로 main `41c7aa9`에 병합했다. 확인한 조건은 `CLEAN`·`MERGEABLE`, 필수 체크 없음, 댓글은 CodeRabbit 자동 검수 꺼짐 안내뿐이었다. 검토 head `a2ae0f5`와 일치할 때만 병합하도록 지정했다. 이 승인 기록은 후속 문서 PR로 반영한다.
 - Notion: 12번 페이지의 2단계 후속 절을 5판 기준으로 고치고, 승인 상태를 반영했다. 근거 링크는 5판 내용이 병합된 `41c7aa9`를 가리킨다.

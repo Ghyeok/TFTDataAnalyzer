@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
-using System.Reflection.Emit;
 using System.Threading;
 using System.Threading.Tasks;
 using NUnit.Framework;
@@ -223,56 +222,8 @@ namespace TFTAnalyzer.Tests.Diagnostics
             return false;
         }
 
-        private static readonly Dictionary<short, OpCode> OpCodesByValue = typeof(OpCodes)
-            .GetFields(BindingFlags.Public | BindingFlags.Static).Select(field => (OpCode)field.GetValue(null))
-            .ToDictionary(code => code.Value);
-
-        /// <summary>Resolves every type, field and method token in a method body.</summary>
-        private static List<MemberInfo> References(MethodBase method)
-        {
-            var result = new List<MemberInfo>();
-            var il = method.GetMethodBody()?.GetILAsByteArray();
-            if (il == null) return result;
-            var typeArguments = method.DeclaringType != null && method.DeclaringType.IsGenericType ? method.DeclaringType.GetGenericArguments() : null;
-            var methodArguments = method.IsGenericMethod ? method.GetGenericArguments() : null;
-            for (var i = 0; i < il.Length;)
-            {
-                var code = il[i] == 0xFE ? OpCodesByValue[unchecked((short)(0xFE00 | il[i + 1]))] : OpCodesByValue[il[i]];
-                i += code.Size;
-                switch (code.OperandType)
-                {
-                    case OperandType.InlineNone: break;
-                    case OperandType.ShortInlineBrTarget: case OperandType.ShortInlineI: case OperandType.ShortInlineVar: i += 1; break;
-                    case OperandType.InlineVar: i += 2; break;
-                    case OperandType.InlineI8: case OperandType.InlineR: i += 8; break;
-                    case OperandType.InlineSwitch: i += 4 + 4 * BitConverter.ToInt32(il, i); break;
-                    case OperandType.InlineField: case OperandType.InlineMethod: case OperandType.InlineType: case OperandType.InlineTok:
-                        var token = BitConverter.ToInt32(il, i);
-                        i += 4;
-                        try { result.Add(method.Module.ResolveMember(token, typeArguments, methodArguments)); }
-                        catch (ArgumentException) { }
-                        break;
-                    default: i += 4; break;
-                }
-            }
-            return result;
-        }
-
-        private static List<string> Violations(Type type)
-        {
-            const BindingFlags all = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
-            var violations = new List<string>();
-            if (Forbidden(type.BaseType) || type.GetInterfaces().Any(Forbidden)) violations.Add(type.FullName + " base");
-            foreach (var field in type.GetFields(all).Where(Forbidden)) violations.Add(type.FullName + "." + field.Name);
-            foreach (var property in type.GetProperties(all).Where(p => Forbidden(p.PropertyType))) violations.Add(type.FullName + "." + property.Name);
-            foreach (var method in type.GetConstructors(all).Cast<MethodBase>().Concat(type.GetMethods(all)))
-            {
-                if (Forbidden(method)) violations.Add(type.FullName + "." + method.Name + " signature");
-                foreach (var reference in References(method).Where(Forbidden))
-                    violations.Add(type.FullName + "." + method.Name + " -> " + reference.DeclaringType?.FullName + "." + reference.Name);
-            }
-            return violations;
-        }
+        // The token scanner is shared with the phase-2 reference separation tests.
+        private static List<string> Violations(Type type) => IlReferenceScanner.Violations(type, Forbidden);
 
         [Test]
         public void DiagnosticTypesReferenceNoPersistenceStoreOrCollectionPath()

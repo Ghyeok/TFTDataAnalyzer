@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using TFTAnalyzer.Analytics;
 using TFTAnalyzer.Domain;
 using TFTAnalyzer.Editor.Persistence;
+using TFTAnalyzer.Editor.Reference;
 using TFTAnalyzer.Serialization;
 
 namespace TFTAnalyzer.Editor.RiotApi
@@ -22,6 +23,8 @@ namespace TFTAnalyzer.Editor.RiotApi
         private readonly EnvironmentSeedPuuidProvider _seeds;
         private readonly Action<CollectionQuarantineReport> _saveReport;
         private readonly Func<MatchReadWithIncompleteResult, CatalogIdentity, CancellationToken, IncompleteSaveResult> _saveIncomplete;
+        private readonly Func<ReferenceMatchReader> _referenceReader;
+        private readonly Func<ReferenceMatchRecord, string, CancellationToken, ReferenceSaveResult> _saveReference;
 
         /// <summary>Uses the existing key-safe client and store; constructing a service causes no network or environment reads.</summary>
         public MatchCollectionService(StaticCatalog catalog, ObservationStore store, RiotApiClient client = null,
@@ -31,7 +34,9 @@ namespace TFTAnalyzer.Editor.RiotApi
         /// <summary>Injects only the anonymous report sink for deterministic publication-failure tests.</summary>
         internal MatchCollectionService(StaticCatalog catalog, ObservationStore store, RiotApiClient client,
             EnvironmentSeedPuuidProvider seeds, Action<CollectionQuarantineReport> saveReport,
-            Func<MatchReadWithIncompleteResult, CatalogIdentity, CancellationToken, IncompleteSaveResult> saveIncomplete = null)
+            Func<MatchReadWithIncompleteResult, CatalogIdentity, CancellationToken, IncompleteSaveResult> saveIncomplete = null,
+            Func<ReferenceMatchReader> referenceReader = null,
+            Func<ReferenceMatchRecord, string, CancellationToken, ReferenceSaveResult> saveReference = null)
         {
             _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
             _store = store ?? throw new ArgumentNullException(nameof(store));
@@ -39,6 +44,8 @@ namespace TFTAnalyzer.Editor.RiotApi
             _seeds = seeds ?? new EnvironmentSeedPuuidProvider();
             _saveReport = saveReport ?? new CollectionQuarantineReportStore(_store.Paths).Save;
             _saveIncomplete = saveIncomplete;
+            _referenceReader = referenceReader ?? (() => new ReferenceMatchReader());
+            _saveReference = saveReference;
         }
 
         /// <summary>Attempts at most the requested unique matches and ten ID pages; cancellation preserves committed records.</summary>
@@ -46,10 +53,14 @@ namespace TFTAnalyzer.Editor.RiotApi
             IProgress<CollectionProgress> progress, CancellationToken token)
         {
             if (request == null) throw new ArgumentNullException(nameof(request));
+            // Fail before any network, credential or seed access: the public constructor has no reference store.
+            if (request.SaveReference && _saveReference == null) throw new InvalidOperationException("reference_save_unavailable");
             var anonymizer = new MatchAnonymizer(_catalog, request.ActiveCatalog);
+            // The reader factory is never called unless the run explicitly opted in.
+            var reference = request.SaveReference ? _referenceReader() : null;
             var state = new Counts();
             var context = CollectionQuarantineReport.ContextHash(_catalog, request);
-            try { await CollectCoreAsync(request, anonymizer, state, progress, token); }
+            try { await CollectCoreAsync(request, anonymizer, reference, state, progress, token); }
             catch (OperationCanceledException) { state.Cancelled = true; }
             catch { if (token.IsCancellationRequested) state.Cancelled = true; else state.RecordFailure(); }
             finally
@@ -70,8 +81,8 @@ namespace TFTAnalyzer.Editor.RiotApi
         }
 
         /// <summary>Runs the existing bounded collection loop without publishing a premature terminal summary.</summary>
-        private async Task CollectCoreAsync(MatchCollectionRequest request, MatchAnonymizer anonymizer, Counts state,
-            IProgress<CollectionProgress> progress, CancellationToken token)
+        private async Task CollectCoreAsync(MatchCollectionRequest request, MatchAnonymizer anonymizer,
+            ReferenceMatchReader reference, Counts state, IProgress<CollectionProgress> progress, CancellationToken token)
         {
             var seen = new HashSet<string>(StringComparer.Ordinal);
             token.ThrowIfCancellationRequested();
@@ -112,7 +123,7 @@ namespace TFTAnalyzer.Editor.RiotApi
                             continue;
                         }
                         state.Requested++;
-                        if (await CollectOne(id, request, anonymizer, state, token))
+                        if (await CollectOne(id, request, anonymizer, reference, state, token))
                         {
                             Notify(progress, state);
                             return;
@@ -127,7 +138,7 @@ namespace TFTAnalyzer.Editor.RiotApi
 
         /// <summary>Owns one response through parse/filter/commit and discards every raw value before reporting progress.</summary>
         private async Task<bool> CollectOne(string id, MatchCollectionRequest request, MatchAnonymizer anonymizer,
-            Counts state, CancellationToken token)
+            ReferenceMatchReader reference, Counts state, CancellationToken token)
         {
             try
             {
@@ -137,7 +148,7 @@ namespace TFTAnalyzer.Editor.RiotApi
                     state.Fetched++;
                     token.ThrowIfCancellationRequested();
                     var parsed = anonymizer.ReadWithIncomplete(stream, request.Region, request.TierBucket,
-                        request.QueueId, id, token);
+                        request.QueueId, id, token, reference);
                     token.ThrowIfCancellationRequested();
                     var stop = false;
                     if (parsed.Failure != null)
@@ -165,6 +176,17 @@ namespace TFTAnalyzer.Editor.RiotApi
                         }
                         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
                         catch { state.IncompleteFailed++; }
+                    }
+                    if (reference != null && parsed.Reference != null)
+                    {
+                        // Separate counters only: reference handling never stops the run or touches normal/incomplete counts.
+                        try
+                        {
+                            token.ThrowIfCancellationRequested();
+                            await RecordReferenceAsync(parsed.Reference, id, state, token);
+                        }
+                        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+                        catch { state.ReferenceFailed++; state.LatchReference(ReferenceLatchReason.IoFailed); }
                     }
                     if (parsed.Failure != null || !parsed.NormalResult.IsAccepted) return stop;
                     var result = parsed.NormalResult;
@@ -205,6 +227,27 @@ namespace TFTAnalyzer.Editor.RiotApi
             }
         }
 
+        /// <summary>Counts a rejection by reason, or saves an accepted record unless an earlier store failure latched.</summary>
+        private async Task RecordReferenceAsync(ReferenceReadOutcome outcome, string id, Counts state, CancellationToken token)
+        {
+            if (!outcome.IsAccepted) { state.RecordReferenceRejected(outcome.ReasonCode); return; }
+            if (state.ReferenceLatch != ReferenceLatchReason.None) { state.ReferenceFailed++; return; }
+            // A recovery inside the save may read up to 64MiB: run it off the calling (Editor) thread, still one at a time.
+            // The save observes the token itself, so a cancellation after its durable write still returns Saved.
+            var record = outcome.Record;
+            var result = await Task.Run(() => _saveReference(record, id, token));
+            switch (result)
+            {
+                case ReferenceSaveResult.Saved: state.ReferenceSaved++; break;
+                case ReferenceSaveResult.Duplicate: state.ReferenceDuplicate++; break;
+                case ReferenceSaveResult.Full: state.ReferenceFull++; break;
+                case ReferenceSaveResult.Corrupt: state.ReferenceFailed++; state.LatchReference(ReferenceLatchReason.Corrupt); break;
+                case ReferenceSaveResult.KeyUnavailable: state.ReferenceFailed++; state.LatchReference(ReferenceLatchReason.KeyUnavailable); break;
+                case ReferenceSaveResult.Unavailable: state.ReferenceFailed++; state.LatchReference(ReferenceLatchReason.Unavailable); break;
+                default: state.ReferenceFailed++; state.LatchReference(ReferenceLatchReason.IoFailed); break;
+            }
+        }
+
         /// <summary>Interrupts an active stream without exposing arbitrary cleanup diagnostics.</summary>
         private static void Release(Stream stream)
         {
@@ -227,6 +270,19 @@ namespace TFTAnalyzer.Editor.RiotApi
             internal DateTimeOffset? RetryAfterUtc;
             internal readonly CollectionQuarantineAccumulator Quarantine = new CollectionQuarantineAccumulator();
             internal bool ReportSaved, ReportFailed;
+            internal int ReferenceSaved, ReferenceDuplicate, ReferenceFull, ReferenceFailed;
+            internal ReferenceLatchReason ReferenceLatch;
+            private readonly Dictionary<string, int> _referenceRejected = new Dictionary<string, int>(StringComparer.Ordinal);
+
+            /// <summary>Keeps only the first cause; later failures do not replace it.</summary>
+            internal void LatchReference(ReferenceLatchReason reason)
+            {
+                if (ReferenceLatch == ReferenceLatchReason.None) ReferenceLatch = reason;
+            }
+
+            /// <summary>Counts one fixed rejection code.</summary>
+            internal void RecordReferenceRejected(string reasonCode) =>
+                _referenceRejected[reasonCode] = _referenceRejected.TryGetValue(reasonCode, out var count) ? count + 1 : 1;
 
             /// <summary>Retains controlled HTTP diagnostics and stops on credential, authorization or quota failures.</summary>
             internal bool Record(RiotApiException error)
@@ -258,7 +314,8 @@ namespace TFTAnalyzer.Editor.RiotApi
                 Duplicate, Filtered, Failed, Cancelled, IdPages, ScanLimitReached, StatusCode, RetryAfterUtc,
                 Quarantine.QuarantinedMatches, ReportSaved, ReportFailed, Quarantine.Truncated,
                 _unsupportedVersion, _gameVersion, _augments, _payload, _api,
-                IncompleteSaved, IncompleteDuplicate, IncompleteFailed, IncompleteFull);
+                IncompleteSaved, IncompleteDuplicate, IncompleteFailed, IncompleteFull,
+                ReferenceSaved, ReferenceDuplicate, ReferenceFull, _referenceRejected, ReferenceFailed, ReferenceLatch);
         }
     }
 }
