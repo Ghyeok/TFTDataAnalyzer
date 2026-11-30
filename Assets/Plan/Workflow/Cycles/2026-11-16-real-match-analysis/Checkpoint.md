@@ -1,6 +1,14 @@
 # 실제 경기 분석 지원 체크포인트
 
-2026-11-30 A 4판 재확인과 5판, 사용자 승인 대기(현재 위치): 4판 승인 요청에 사용자가 "A 재확인 후 다시 결정"을 선택했다.
+2026-11-30 2단계 기획 승인(현재 위치): 사용자가 [Phase2ImplementationPlan.md](refined/Phase2ImplementationPlan.md) **5판을 승인**했다. 선택지는 "승인만 기록"이었다. 워크플로 §3.1의 기획 단계는 이것으로 끝났다.
+
+- 기록: 5판과 A 4판 재확인은 [PR #44](https://github.com/Ghyeok/TFTDataAnalyzer/pull/44)로 main `41c7aa9`에 병합했다. 확인한 조건은 `CLEAN`·`MERGEABLE`, 필수 체크 없음, 댓글은 CodeRabbit 자동 검수 꺼짐 안내뿐이었다. 검토 head `a2ae0f5`와 일치할 때만 병합하도록 지정했다. 이 승인 기록은 후속 문서 PR로 반영한다.
+- Notion: 12번 페이지의 2단계 후속 절을 5판 기준으로 고치고, 승인 상태를 반영했다. 근거 링크는 5판 내용이 병합된 `41c7aa9`를 가리킨다.
+- 승인 범위: 2단계 구현 계획 5판. **개발 착수는 미지시**다. 실제 Riot API 호출도 미승인이다. 구현 후 실제 수집은 사용자가 UI로 직접 한다.
+- 변경하면 안 되는 것: 기존 관측·불완전 기록·카탈로그·인덱스, `Assets/DefaultVolumeProfile.asset`, `start-claude.bat`, API 키.
+- 재개 시 첫 행동: 사용자가 개발을 지시하면 단계를 개발로 전환한다. 최신 main에서 짧은 경로의 격리 작업트리(`Library/wt/…`, 줄바꿈 변환 끔)를 만든다. 구현 에이전트(Claude `opus`·high)가 TODO 1~8을 TDD로 진행한다. 모든 테스트 실행에서 `RIOT_API_KEY`·`RIOT_TFT_SEED_PUUIDS`를 제거한다. 공용 파서·저장소·개인정보 관련이라 중요 PR이므로 CodeRabbit을 수동 요청한다.
+
+2026-11-30 A 4판 재확인과 5판, 사용자 승인 대기: 4판 승인 요청에 사용자가 "A 재확인 후 다시 결정"을 선택했다.
 
 - A 재확인: 새 동결 입력 `AntigravityCollab/tasks/2026-11-30-ki003-phase2-recheck-v4/`(inputDigest `413607b7…`, 47,493바이트)로 요청했다. 결과는 **pass**(P3 2, 미확인 3)이고, 출력 865토큰·17.3초였다.
 - 5판 반영
