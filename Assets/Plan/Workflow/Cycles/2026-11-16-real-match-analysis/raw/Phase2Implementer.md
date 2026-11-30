@@ -91,3 +91,10 @@
 
 - 커밋 `7af01e1`: `OpenSession`에서 세대를 세션 생성 전에 읽고, 실패하면 키 바이트를 지운 뒤 Failed 세션 하나만 반환한다(테스트용 `openGeneration` 훅). 시나리오 테스트에 같은 길이 전제 단언을 더했다.
 - RED `pr46-p3-red.xml` 1/64, GREEN `pr46-p3-green.xml` 99/99. 사용량(누적) 토큰 787,937.
+
+## 9차 (Claude Code `/code-review high` nit 5건)
+
+- 계기: 사용자 지시로 검수 경로가 CodeRabbit에서 Claude Code `/code-review`로 바뀌었다(PR #47). PR #46 `5689a32` 리뷰에서 nit 5건이 나왔다.
+- 커밋 `8e7e2ef`(저장소: 키 없는 세션의 유효 키 채택, 잠금 위반 재시도), `80fee58`(수집·화면 모델: 참고 저장 작업 스레드 실행, 대리자 없음 즉시 실패, 일시적 결과 재읽기).
+- 3차의 `RecoveredRecordsWithAKeyTheSessionNeverHadStayKeyUnavailable`은 새 기대와 반대여서 `KeylessSessionAdoptsTheValidKeyOfRecordsWrittenMeanwhile`로 바꿨다. 반대 방향 회귀 `SessionWithAKeyStillRefusesRecordsWrittenUnderAnotherKey`를 더했다.
+- RED `review9-red.xml` 8/110, GREEN `review9-green.xml` 461/461(15개 클래스). 사용량(누적) 토큰 812,073.

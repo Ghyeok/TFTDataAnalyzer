@@ -96,3 +96,11 @@ CodeRabbit이 `d5f5384`를 검수해 의견 10건(Major 1, Minor 9)을 냈다. M
     - 한 번만 다시 실행해 Passed를 얻었다. 12장 모두 가시성 판정 통과, 940 collapsed 읽기 0, 500 collapsed 증가 0.
   - 수집 `-ReferenceOption`·기본, 분석 기본: Passed.
   - 두 도구 `-ProbeFailure`: 의도한 실패와 정리 성공.
+
+## 검수 경로 변경 뒤 최종 확인 (2026-11-30)
+
+- CodeRabbit 재검수는 무료 한도로 처리되지 않았다. 사용자 지시로 Claude Code `/code-review`로 대체했다(PR #47, main `979c245`).
+- `/code-review high`(PR #46 `5689a32`): 차단 없음, nit 5건. 모두 9차에서 반영했다(`8e7e2ef`, `80fee58`). 관련 461/461.
+- 최종 전체 EditMode(`80fee58`): 1,699 중 통과 1,695, 실패 0, 건너뜀 4. `[Explicit]` 실행 0, 이전 실행 이름 누락 0.
+- 9차 변경은 저장소·수집 서비스·화면 모델이다. 화면 검증 도구와 UI 배치에는 변경이 없어 GUI 재검증은 다시 하지 않았다.
+- 새 head에 대한 `/code-review high` 재실행 결과는 체크포인트에 기록한다.

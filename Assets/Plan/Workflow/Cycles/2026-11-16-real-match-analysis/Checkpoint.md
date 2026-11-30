@@ -1,6 +1,14 @@
 # 실제 경기 분석 지원 체크포인트
 
-2026-11-30 PR #46 CodeRabbit 반영(현재 위치): [PR #46](https://github.com/Ghyeok/TFTDataAnalyzer/pull/46)의 첫 CodeRabbit 검수(`d5f5384`)가 의견 10건(Major 1, Minor 9)을 냈다.
+2026-11-30 검수 경로 변경, Claude Code 리뷰 반영(현재 위치): CodeRabbit 재검수 요청이 무료 한도로 처리되지 않았다. 사용자가 "코드 리뷰에 병목이 너무 심하기 때문에 CodeRabbit 자동 검수를 없애고 Claude Code의 내부 코드 리뷰로 대체해줘"라고 지시했다.
+
+- 규칙 변경은 [PR #47](https://github.com/Ghyeok/TFTDataAnalyzer/pull/47)로 main `979c245`에 병합했다. 현행 규칙: 기능·데이터·설정 PR은 최신 head에 `/code-review`(중요 PR은 high)를 실행하고, 반영 뒤 다시 리뷰해 새 정확성 지적 0이면 병합한다.
+- PR #46 `/code-review high`(`5689a32`): 차단 없음, nit 5건. 9차 `8e7e2ef`·`80fee58`로 반영했다. 관련 461/461.
+- 최종 전체 EditMode(`80fee58`): 1,699 중 통과 1,695, 실패 0, 건너뜀 4. `[Explicit]` 실행 0.
+- 다음: 문서 커밋 → push → 새 head에 `/code-review high` → 새 정확성 지적 0이면 병합 → Notion 13번 페이지.
+- 사용량(누적): 구현 812,073, 독립 검수 424,180, `/code-review` 1회 225,533 토큰.
+
+2026-11-30 PR #46 CodeRabbit 반영: [PR #46](https://github.com/Ghyeok/TFTDataAnalyzer/pull/46)의 첫 CodeRabbit 검수(`d5f5384`)가 의견 10건(Major 1, Minor 9)을 냈다.
 
 - 모두 유효하다고 판단해 반영했다: `e6b19fc`, `c8f58c0`, `14ed25b`. 독립 검수 4차 approve 뒤 P3 2건은 `7af01e1`로 반영했다.
 - 계획 §4에 날짜를 붙인 이탈 2건(세대 표식, 모두 삭제 시 잠금·디렉터리 유지)을 기록했다.
