@@ -320,7 +320,13 @@ public static class AnalysisScopedVisualValidation
                     {
                         stage = "Reference" + width + "-" + state;
                         source.Scenario = state == "empty" ? "Empty" : state == "corrupt" ? "Corrupt" : state == "keyless" ? "Keyless" : "Ready";
-                        if (state == "collapsed") foldout.value = false;
+                        int? expectedReads = null;
+                        if (state == "collapsed")
+                        {
+                            // First collapsed capture: no read at all; later ones: no read added after collapsing.
+                            expectedReads = width == 940 ? 0 : source.Reads;
+                            foldout.value = false;
+                        }
                         else
                         {
                             if (!foldout.value) foldout.value = true;
@@ -341,7 +347,7 @@ public static class AnalysisScopedVisualValidation
                         var targets = ReferenceVisibleTargets(root, state);
                         var visible = targets.Length > 0 && targets.All(target => InViewport(scroll, target));
                         targetVisibility.Add(visible);
-                        captures.Add(CaptureReference(window, width, state, source, scroll, targets, visible));
+                        captures.Add(CaptureReference(window, width, state, source, scroll, targets, visible, expectedReads));
                     }
                     minimum.value = 100;
                 }
@@ -464,11 +470,11 @@ public static class AnalysisScopedVisualValidation
         var viewport = scroll.contentViewport.worldBound;
         var bounds = target.worldBound;
         return bounds.height > 0 && bounds.yMin >= viewport.yMin - 1 && bounds.yMax <= viewport.yMax + 1 &&
-               bounds.xMin >= viewport.xMin - 1 && bounds.xMin < viewport.xMax;
+               bounds.xMin >= viewport.xMin - 1 && bounds.xMin < viewport.xMax && bounds.xMax <= viewport.xMax + 1;
     }
 
     private static object CaptureReference(TftDataAnalyzerWindow window, int width, string state, NoReferenceStore source,
-        ScrollView scroll, VisualElement[] targets, bool targetVisible)
+        ScrollView scroll, VisualElement[] targets, bool targetVisible, int? expectedReads)
     {
         var root = window.rootVisualElement;
         var foldout = root.Q<Foldout>("reference-analysis");
@@ -479,7 +485,8 @@ public static class AnalysisScopedVisualValidation
         var expectedOpen = state != "collapsed";
         if (foldout.value != expectedOpen || foldout.text != "참고 분석 — 패치 미확인" || warnings.Length != 7)
             throw new InvalidOperationException("ReferenceSectionContractMissing");
-        if (state == "collapsed" && source.Reads == 0 && rows.Length != 0) throw new InvalidOperationException("CollapsedSectionRendered");
+        if (state == "collapsed" && (!expectedReads.HasValue || source.Reads != expectedReads.Value))
+            throw new InvalidOperationException("CollapsedSectionRead");
         if (state == "expanded-table" && (!rows.Any(text => text.Contains("평균 순위")) || !summary.Contains("날짜 미제공")))
             throw new InvalidOperationException("ReferenceTableMissing");
         if (state == "below-floor" && (rows.Any(text => text.Contains("평균 순위 ")) || !rows.Any(text => text.Contains("숨김"))))
@@ -502,7 +509,7 @@ public static class AnalysisScopedVisualValidation
         var footer = root.Q<Label>("historical-data-disclaimer");
         return new
         {
-            Path = path, Width = width, Height = height, State = state, SourceReads = source.Reads,
+            Path = path, Width = width, Height = height, State = state, SourceReads = source.Reads, ExpectedReads = expectedReads,
             TargetVisible = targetVisible, TargetBounds = targets.Select(target => target?.worldBound.ToString()).ToArray(),
             ViewportBounds = scroll.contentViewport.worldBound.ToString(), ScrollOffset = scroll.scrollOffset.ToString(),
             ScrollMaximum = scroll.verticalScroller.highValue,

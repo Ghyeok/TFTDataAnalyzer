@@ -351,7 +351,7 @@ public static class CollectionScopedVisualValidation
         var viewport = scroll.contentViewport.worldBound;
         var bounds = target.worldBound;
         return bounds.height > 0 && bounds.yMin >= viewport.yMin - 1 && bounds.yMax <= viewport.yMax + 1 &&
-               bounds.xMin >= viewport.xMin - 1 && bounds.xMin < viewport.xMax;
+               bounds.xMin >= viewport.xMin - 1 && bounds.xMin < viewport.xMax && bounds.xMax <= viewport.xMax + 1;
     }
 
     /// <summary>Saves current window pixels and checks catalog text plus visibility of the requested diagnostic labels.</summary>
