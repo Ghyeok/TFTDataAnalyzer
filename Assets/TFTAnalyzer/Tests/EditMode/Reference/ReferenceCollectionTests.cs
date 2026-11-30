@@ -249,8 +249,42 @@ namespace TFTAnalyzer.Tests.Reference
             Assert.That(full.ReferenceFull, Is.EqualTo(3));
             Assert.That(full.ReferenceLatchReason, Is.EqualTo(ReferenceLatchReason.None));
 
-            var missing = await Service(Paths("Missing"), new Transport("R1"), null, null).CollectAsync(Request(true), null, default);
-            Assert.That(missing.ReferenceFailed, Is.EqualTo(1), "No save delegate counts as failed, like incomplete records.");
+        }
+
+        [Test]
+        public async Task SaveReferenceWithoutASaveDelegateFailsBeforeAnyAccess()
+        {
+            int keyReads = 0, seedReads = 0;
+            var transport = new Transport("R1");
+            var keys = new EnvironmentRiotApiKeyProvider(() => { keyReads++; return "fabricated-key"; });
+            var service = new MatchCollectionService(Catalog(), new ObservationStore(Paths()), new RiotApiClient(keys, transport),
+                new EnvironmentSeedPuuidProvider(() => { seedReads++; return "seed-a"; }));
+            try
+            {
+                await service.CollectAsync(Request(true), null, default);
+                Assert.Fail("The public constructor does not support reference saving.");
+            }
+            catch (InvalidOperationException) { }
+            Assert.That(transport.Sends, Is.Zero);
+            Assert.That(keyReads, Is.Zero);
+            Assert.That(seedReads, Is.Zero);
+            Assert.That((await service.CollectAsync(Request(false), null, default)).Fetched, Is.EqualTo(1), "Without the flag it collects as before.");
+        }
+
+        [Test]
+        public async Task ReferenceSavesRunOffTheCallingThreadInOrder()
+        {
+            var caller = Thread.CurrentThread.ManagedThreadId;
+            var threads = new List<int>();
+            var order = new List<string>();
+            var summary = await Service(Paths(), new Transport("R1", "N1", "R2"), null, (record, id, token) =>
+            {
+                lock (threads) { threads.Add(Thread.CurrentThread.ManagedThreadId); order.Add(id); }
+                return ReferenceSaveResult.Saved;
+            }).CollectAsync(Request(true), null, default);
+            Assert.That(summary.ReferenceSaved, Is.EqualTo(2));
+            Assert.That(order, Is.EqualTo(new[] { "R1", "R2" }), "Saves stay sequential in response order.");
+            Assert.That(threads, Has.All.Not.EqualTo(caller), "A store recovery of up to 64MiB never runs on the calling (Editor) thread.");
         }
 
         [Test]
@@ -362,9 +396,11 @@ namespace TFTAnalyzer.Tests.Reference
             private readonly string[] _ids;
             internal readonly Dictionary<string, int> Bodies = new Dictionary<string, int>();
             internal Action<string> OnDetail;
+            internal int Sends;
             internal Transport(params string[] ids) { _ids = ids; }
             public Task<RiotApiResponse> SendAsync(Uri uri, IReadOnlyDictionary<string, string> headers, CancellationToken token)
             {
+                Sends++;
                 token.ThrowIfCancellationRequested();
                 string body;
                 if (uri.AbsolutePath.Contains("/by-puuid/"))

@@ -53,6 +53,8 @@ namespace TFTAnalyzer.Editor.RiotApi
             IProgress<CollectionProgress> progress, CancellationToken token)
         {
             if (request == null) throw new ArgumentNullException(nameof(request));
+            // Fail before any network, credential or seed access: the public constructor has no reference store.
+            if (request.SaveReference && _saveReference == null) throw new InvalidOperationException("reference_save_unavailable");
             var anonymizer = new MatchAnonymizer(_catalog, request.ActiveCatalog);
             // The reader factory is never called unless the run explicitly opted in.
             var reference = request.SaveReference ? _referenceReader() : null;
@@ -181,7 +183,7 @@ namespace TFTAnalyzer.Editor.RiotApi
                         try
                         {
                             token.ThrowIfCancellationRequested();
-                            RecordReference(parsed.Reference, id, state, token);
+                            await RecordReferenceAsync(parsed.Reference, id, state, token);
                         }
                         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
                         catch { state.ReferenceFailed++; state.LatchReference(ReferenceLatchReason.IoFailed); }
@@ -226,11 +228,15 @@ namespace TFTAnalyzer.Editor.RiotApi
         }
 
         /// <summary>Counts a rejection by reason, or saves an accepted record unless an earlier store failure latched.</summary>
-        private void RecordReference(ReferenceReadOutcome outcome, string id, Counts state, CancellationToken token)
+        private async Task RecordReferenceAsync(ReferenceReadOutcome outcome, string id, Counts state, CancellationToken token)
         {
             if (!outcome.IsAccepted) { state.RecordReferenceRejected(outcome.ReasonCode); return; }
-            if (state.ReferenceLatch != ReferenceLatchReason.None || _saveReference == null) { state.ReferenceFailed++; return; }
-            switch (_saveReference(outcome.Record, id, token))
+            if (state.ReferenceLatch != ReferenceLatchReason.None) { state.ReferenceFailed++; return; }
+            // A recovery inside the save may read up to 64MiB: run it off the calling (Editor) thread, still one at a time.
+            // The save observes the token itself, so a cancellation after its durable write still returns Saved.
+            var record = outcome.Record;
+            var result = await Task.Run(() => _saveReference(record, id, token));
+            switch (result)
             {
                 case ReferenceSaveResult.Saved: state.ReferenceSaved++; break;
                 case ReferenceSaveResult.Duplicate: state.ReferenceDuplicate++; break;

@@ -221,7 +221,9 @@ namespace TFTAnalyzer.Editor.Reference
 
         private void Apply(ReferenceReadResult result)
         {
-            _loaded = true;
+            // Only stable results are kept across collapse/expand; Unavailable and Failed are read again next time.
+            _loaded = result.Status == ReferenceReadStatus.Ready || result.Status == ReferenceReadStatus.Empty ||
+                      result.Status == ReferenceReadStatus.Corrupt;
             KeyAvailable = result.KeyAvailable;
             _records = result.Status == ReferenceReadStatus.Ready ? result.Records : Array.Empty<ReferenceMatchRecord>();
             switch (result.Status)

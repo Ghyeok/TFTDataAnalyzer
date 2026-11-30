@@ -191,6 +191,39 @@ namespace TFTAnalyzer.Tests.Reference
             Assert.That(_source.Reads, Is.EqualTo(2), "Without a collection in between, the loaded result is kept.");
         }
 
+        [TestCase("Unavailable")]
+        [TestCase("Failed")]
+        public async Task TransientReadResultsAreReadAgainOnTheNextExpansion(string transient)
+        {
+            var status = (ReferenceReadStatus)Enum.Parse(typeof(ReferenceReadStatus), transient);
+            _source.Next = () => ReferenceLobbies.Result(status, false);
+            await ExpandAsync();
+            Assert.That(_vm.State.ToString(), Is.EqualTo(transient));
+            _source.Next = () => ReferenceLobbies.Result(ReferenceReadStatus.Ready, true, ReferenceLobbies.Build(13));
+            _vm.SetExpanded(false);
+            _vm.SetExpanded(true);
+            await _vm.Pending;
+            Assert.That(_source.Reads, Is.EqualTo(2), "A transient result is not kept.");
+            Assert.That(_vm.State, Is.EqualTo(ReferenceViewState.Ready));
+            _vm.SetExpanded(false);
+            _vm.SetExpanded(true);
+            Assert.That(_source.Reads, Is.EqualTo(2), "A stable result is kept until something changes.");
+        }
+
+        [TestCase("Empty")]
+        [TestCase("Corrupt")]
+        [TestCase("Keyless")]
+        public async Task StableReadResultsAreKeptAcrossExpansion(string stable)
+        {
+            _source.Next = () => stable == "Empty" ? ReferenceLobbies.Result(ReferenceReadStatus.Empty)
+                : stable == "Corrupt" ? ReferenceLobbies.Result(ReferenceReadStatus.Corrupt, false)
+                : ReferenceLobbies.Result(ReferenceReadStatus.Ready, false, ReferenceLobbies.Build(13));
+            await ExpandAsync();
+            _vm.SetExpanded(false);
+            _vm.SetExpanded(true);
+            Assert.That(_source.Reads, Is.EqualTo(1));
+        }
+
         [Test]
         public async Task ReadWaitsForAnotherOperationAndShowsReading()
         {

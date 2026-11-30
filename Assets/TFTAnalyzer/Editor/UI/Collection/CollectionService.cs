@@ -63,9 +63,8 @@ namespace TFTAnalyzer.Editor.UI.Collection
             {
                 if (request != null && request.SaveReference)
                 {
-                    // A cancelled open leaves no session; the collection run below then reports the cancellation.
-                    try { session = await Task.Run(() => _reference.OpenSession(token)); }
-                    catch (OperationCanceledException) when (token.IsCancellationRequested) { session = null; }
+                    // A cancelled open leaves no session and ends the run as cancelled (the view model reports it).
+                    session = await Task.Run(() => _reference.OpenSession(token));
                 }
                 return await new MatchCollectionService(catalog, _store, _client, _seeds, null,
                     (result, identity, cancellation) => incomplete.Save(result, index, identity, cancellation),
