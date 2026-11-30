@@ -29,6 +29,8 @@ using UnityEngine.UIElements;
 public static class AnalysisScopedVisualValidation
 {
     private static IntPtr[] _nativeBaseline = Array.Empty<IntPtr>();
+    // The exact frame this run raised to HWND_TOPMOST; cleared again before Close.
+    private static IntPtr _topmostHandle = IntPtr.Zero;
     private const string Prefix = "TftAnalyzerAnalysisValidation_";
     private static string Root => Path.Combine(Path.GetDirectoryName(Application.dataPath), "Library/TftAnalyzerValidation");
     private static string OwnershipPath => Path.Combine(Root, "analysis-visual-owned.json");
@@ -91,6 +93,7 @@ public static class AnalysisScopedVisualValidation
         var before = WindowIds();
         var beforeContainers = ContainerIds();
         _nativeBaseline = NativeEditorWindows();
+        _topmostHandle = IntPtr.Zero;
         var id = 0;
         var name = Prefix + Guid.NewGuid().ToString("N");
         var showAttempted = false;
@@ -102,6 +105,7 @@ public static class AnalysisScopedVisualValidation
         var failure = "";
         var cleanupFailure = "";
         var stage = "BeforeCreate";
+        var topmostRelease = "NotApplied";
         var expectedFailureObserved = false;
         OfflineCollection.Calls = 0;
         var fake = new SyntheticAnalysis();
@@ -202,6 +206,7 @@ public static class AnalysisScopedVisualValidation
                 try { analysis?.Dispose(); } catch { cleanupFailure = "AnalysisDisposeFailed"; }
                 try { collection?.Dispose(); } catch { cleanupFailure += " CollectionDisposeFailed"; }
                 try { data?.Dispose(); } catch { cleanupFailure += " DataDisposeFailed"; }
+                topmostRelease = ReleaseTopmost();
                 try { ReleaseOwned(window, showAttempted); } catch { cleanupFailure += " OwnedWindowCloseFailed"; }
                 finally
                 {
@@ -221,6 +226,7 @@ public static class AnalysisScopedVisualValidation
         var report = new
         {
             Passed = cleanupFailure == "" && OfflineCollection.Calls == 0 && remaining == 0 && missing.Length == 0 && added.Length == 0 && restored &&
+                (topmostRelease == "Released" || topmostRelease == "NotApplied") &&
                 addedContainers.Length == 0 && missingContainers.Length == 0 &&
                 ((failBeforeShow || failAfterShow) ? expectedFailureObserved : failure == "" && captures.Count == 6),
             Failure = failure, CleanupFailure = cleanupFailure, Stage = stage,
@@ -231,7 +237,8 @@ public static class AnalysisScopedVisualValidation
             BeforeContainerIds = beforeContainers, AfterContainerIds = afterContainers,
             AddedContainers = addedContainers, MissingContainers = missingContainers,
             OwnedWindowsRemaining = remaining, ExistingWindowsPreserved = missing.Length == 0,
-            OriginalFocusRestored = restored, PixelVisualReviewRequired = true, Captures = captures.ToArray()
+            OriginalFocusRestored = restored, TopmostRelease = topmostRelease,
+            PixelVisualReviewRequired = true, Captures = captures.ToArray()
         };
         var file = failBeforeShow ? "analysis-visual-initialization-failure-cleanup.json" :
             failAfterShow ? "analysis-visual-failure-cleanup.json" : minimumSettings ? "analysis-minimum-visual-final.json" : "analysis-visual-final.json";
@@ -250,6 +257,7 @@ public static class AnalysisScopedVisualValidation
         var before = WindowIds();
         var beforeContainers = ContainerIds();
         _nativeBaseline = NativeEditorWindows();
+        _topmostHandle = IntPtr.Zero;
         var realReference = Path.Combine(Path.GetDirectoryName(Application.dataPath), "Library", "TftAnalyzerStore", "reference");
         var realTreeBefore = MetadataTree(realReference);
         var id = 0;
@@ -263,6 +271,7 @@ public static class AnalysisScopedVisualValidation
         var failure = "";
         var cleanupFailure = "";
         var stage = "BeforeCreate";
+        var topmostRelease = "NotApplied";
         var sourceIsSynthetic = false;
         var targetVisibility = new List<bool>();
         OfflineCollection.Calls = 0;
@@ -344,6 +353,7 @@ public static class AnalysisScopedVisualValidation
                 try { analysis?.Dispose(); } catch { cleanupFailure = "AnalysisDisposeFailed"; }
                 try { collection?.Dispose(); } catch { cleanupFailure += " CollectionDisposeFailed"; }
                 try { data?.Dispose(); } catch { cleanupFailure += " DataDisposeFailed"; }
+                topmostRelease = ReleaseTopmost();
                 try { ReleaseOwned(window, showAttempted); } catch { cleanupFailure += " OwnedWindowCloseFailed"; }
                 finally
                 {
@@ -364,7 +374,7 @@ public static class AnalysisScopedVisualValidation
         var report = new
         {
             Passed = cleanupFailure == "" && failure == "" && captures.Count == 12 && sourceIsSynthetic &&
-                targetVisibility.Count == 12 && targetVisibility.All(value => value) &&
+                targetVisibility.Count == 12 && targetVisibility.All(value => value) && topmostRelease == "Released" &&
                 realTreeBefore == realTreeAfter && OfflineCollection.Calls == 0 && fake.LoadCalls == 0 &&
                 remaining == 0 && missing.Length == 0 && added.Length == 0 && restored &&
                 addedContainers.Length == 0 && missingContainers.Length == 0,
@@ -383,7 +393,9 @@ public static class AnalysisScopedVisualValidation
             BeforeContainerIds = beforeContainers, AfterContainerIds = afterContainers,
             AddedContainers = addedContainers, MissingContainers = missingContainers,
             OwnedWindowsRemaining = remaining, ExistingWindowsPreserved = missing.Length == 0,
-            OriginalFocusRestored = restored, AllTargetsVisible = targetVisibility.Count == 12 && targetVisibility.All(value => value),
+            OriginalFocusRestored = restored, TopmostRelease = topmostRelease,
+            AllTargetsVisible = targetVisibility.Count == 12 && targetVisibility.All(value => value),
+            TargetVisibilityBasis = "layout bounds within ScrollView viewport; not pixel-verified",
             PixelVisualReviewRequired = true, Captures = captures.ToArray()
         };
         File.WriteAllText(Path.Combine(Root, "analysis-reference-visual-final.json"), JsonConvert.SerializeObject(report, Formatting.Indented));
@@ -587,6 +599,25 @@ public static class AnalysisScopedVisualValidation
             throw new InvalidOperationException("OwnedNativeIdentityAmbiguous");
         if (!SetWindowPos(added[0], new IntPtr(-1), 0, 0, 0, 0, 0x0013))
             throw new InvalidOperationException("OwnedNativeVisibilityUnavailable");
+        _topmostHandle = added[0];
+    }
+
+    /// <summary>
+    /// Clears HWND_TOPMOST (HWND_NOTOPMOST = -2, SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE) before Close, only on the handle
+    /// this run raised and only while it is still the single frame added after the baseline. Returns "NotApplied",
+    /// "Released", "SkippedNotOwned" or "Failed".
+    /// </summary>
+    private static string ReleaseTopmost()
+    {
+        if (_topmostHandle == IntPtr.Zero) return "NotApplied";
+        try
+        {
+            var added = NativeEditorWindows().Except(_nativeBaseline).ToArray();
+            if (added.Length != 1 || added[0] != _topmostHandle) return "SkippedNotOwned";
+            return SetWindowPos(_topmostHandle, new IntPtr(-2), 0, 0, 0, 0, 0x0013) ? "Released" : "Failed";
+        }
+        catch { return "Failed"; }
+        finally { _topmostHandle = IntPtr.Zero; }
     }
 
     private static IntPtr[] NativeEditorWindows()

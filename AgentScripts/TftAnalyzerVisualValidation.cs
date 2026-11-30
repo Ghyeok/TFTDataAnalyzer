@@ -24,6 +24,8 @@ public static class CollectionScopedVisualValidation
     // Same mechanism as the analysis tool: the process's native frames before this run, then exactly one new frame.
     private static IntPtr[] _nativeBaseline = Array.Empty<IntPtr>();
     private static int _nativeRaiseAttempts, _nativeTopmostApplied, _nativeAddedCount = -1;
+    // The exact frame this run raised to HWND_TOPMOST; cleared again before Close.
+    private static IntPtr _topmostHandle = IntPtr.Zero;
     public static Task<object> Run() => Execute(false);
     public static Task<object> RunFailureProbe() => Execute(true);
     public static Task<object> RunInitializationFailureProbe() => Execute(true, true);
@@ -56,6 +58,8 @@ public static class CollectionScopedVisualValidation
         var previousFocus = EditorWindow.focusedWindow;
         _nativeBaseline = NativeEditorWindows();
         _nativeRaiseAttempts = 0; _nativeTopmostApplied = 0; _nativeAddedCount = -1;
+        _topmostHandle = IntPtr.Zero;
+        var topmostRelease = "NotApplied";
         var existing = Resources.FindObjectsOfTypeAll<EditorWindow>();
         var beforeIds = existing.Select(value => value.GetInstanceID()).ToArray();
         var containerType=typeof(EditorWindow).Assembly.GetType("UnityEditor.ContainerWindow",true);
@@ -220,6 +224,7 @@ public static class CollectionScopedVisualValidation
             catch { failure = failAfterOpen ? "ExpectedFailure" : "VisualValidationFailed"; }
             finally
             {
+                topmostRelease = ReleaseTopmost();
                 try { ReleaseOwned(owned,shown); }
                 finally { if (previousFocus != null) previousFocus.Focus(); }
             }
@@ -235,6 +240,7 @@ public static class CollectionScopedVisualValidation
             Passed = !leaked && preserved && restored && addedContainers.Length==0 && missingContainers.Length==0 &&
                 (failBeforeShow || failAfterOpen || (referenceSourceIsSynthetic && referenceSource.Reads==0)) &&
                 (failBeforeShow || failAfterOpen || (_nativeRaiseAttempts > 0 && _nativeTopmostApplied == _nativeRaiseAttempts)) &&
+                (topmostRelease == "Released" || topmostRelease == "NotApplied") &&
                 (!reference || (captures.Count==3 && targetVisibility.Count==3 && targetVisibility.All(value => value))) &&
                 (failAfterOpen ? failure == "ExpectedFailure" : failure == ""),
             Failure = failure, Stage=stage, OfflineCredentials=true, BeforeIds=beforeIds, OwnedIds=new[] {ownedId}, AfterIds=afterIds,
@@ -249,7 +255,10 @@ public static class CollectionScopedVisualValidation
             // Owned-frame visibility evidence: applied only when exactly one native frame was added by this run.
             NativeBaselineCount=_nativeBaseline.Length, NativeAddedCount=_nativeAddedCount,
             NativeRaiseAttempts=_nativeRaiseAttempts, NativeTopmostApplied=_nativeTopmostApplied,
-            OwnedNativeVisibilityApplied=_nativeRaiseAttempts > 0 && _nativeTopmostApplied == _nativeRaiseAttempts
+            OwnedNativeVisibilityApplied=_nativeRaiseAttempts > 0 && _nativeTopmostApplied == _nativeRaiseAttempts,
+            TopmostRelease=topmostRelease,
+            TargetVisibilityBasis="layout bounds within ScrollView viewport; not pixel-verified",
+            PixelVisualReviewRequired=true
         };
         var reportName=failBeforeShow ? "collection-visual-initialization-failure-cleanup.json" :
             failAfterOpen ? "collection-visual-failure-cleanup.json" : quarantine ? "collection-quarantine-visual-final.json" :
@@ -276,7 +285,26 @@ public static class CollectionScopedVisualValidation
             throw new InvalidOperationException("OwnedNativeIdentityAmbiguous");
         if (!SetWindowPos(added[0], new IntPtr(-1), 0, 0, 0, 0, 0x0013))
             throw new InvalidOperationException("OwnedNativeVisibilityUnavailable");
+        _topmostHandle = added[0];
         _nativeTopmostApplied++;
+    }
+
+    /// <summary>
+    /// Clears HWND_TOPMOST (HWND_NOTOPMOST = -2, SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE) before Close, only on the handle
+    /// this run raised and only while it is still the single frame added after the baseline. Returns "NotApplied",
+    /// "Released", "SkippedNotOwned" or "Failed".
+    /// </summary>
+    private static string ReleaseTopmost()
+    {
+        if (_topmostHandle == IntPtr.Zero) return "NotApplied";
+        try
+        {
+            var added = NativeEditorWindows().Except(_nativeBaseline).ToArray();
+            if (added.Length != 1 || added[0] != _topmostHandle) return "SkippedNotOwned";
+            return SetWindowPos(_topmostHandle, new IntPtr(-2), 0, 0, 0, 0, 0x0013) ? "Released" : "Failed";
+        }
+        catch { return "Failed"; }
+        finally { _topmostHandle = IntPtr.Zero; }
     }
 
     private static IntPtr[] NativeEditorWindows()
@@ -322,7 +350,8 @@ public static class CollectionScopedVisualValidation
         if (target == null || target.resolvedStyle.display == DisplayStyle.None) return false;
         var viewport = scroll.contentViewport.worldBound;
         var bounds = target.worldBound;
-        return bounds.height > 0 && bounds.yMin >= viewport.yMin - 1 && bounds.yMax <= viewport.yMax + 1;
+        return bounds.height > 0 && bounds.yMin >= viewport.yMin - 1 && bounds.yMax <= viewport.yMax + 1 &&
+               bounds.xMin >= viewport.xMin - 1 && bounds.xMin < viewport.xMax;
     }
 
     /// <summary>Saves current window pixels and checks catalog text plus visibility of the requested diagnostic labels.</summary>
