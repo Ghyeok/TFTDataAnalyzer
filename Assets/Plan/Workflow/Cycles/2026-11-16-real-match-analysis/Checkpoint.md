@@ -1,6 +1,24 @@
 # 실제 경기 분석 지원 체크포인트
 
-2026-11-30 검수 경로 변경, Claude Code 리뷰 반영(현재 위치): CodeRabbit 재검수 요청이 무료 한도로 처리되지 않았다. 사용자가 "코드 리뷰에 병목이 너무 심하기 때문에 CodeRabbit 자동 검수를 없애고 Claude Code의 내부 코드 리뷰로 대체해줘"라고 지시했다.
+2026-11-30 2단계 병합·문서 완료, 사용자 최종 승인 대기(현재 위치): [PR #46](https://github.com/Ghyeok/TFTDataAnalyzer/pull/46)을 검수 head `da76b42`와 일치할 때만 병합하도록 지정해 main `6f3f324`에 병합했다(18:29 KST).
+
+- **병합 조건**
+  - `CLEAN`·`MERGEABLE`
+  - 필수 체크 없음(CodeRabbit `SKIPPED`)
+  - CodeRabbit 스레드 9개 모두 해결
+  - 마지막 `/code-review high`(`4b99cf2`)에서 정확성 지적 0. 그 뒤 변경은 문서뿐이다.
+- **TODO 상태**
+  - 1~8 완료. TODO 8의 CodeRabbit은 사용자 지시로 Claude Code 리뷰로 대체됐다.
+  - 9 완료: 사용법 문서, README, known-issues, [Notion 13번 페이지](https://app.notion.com/p/42855d93ee23813ea0cac56fbd3cc977).
+  - 12번 페이지 후속 절에서 13번으로 연결했다. 저장 후 다시 조회해 제목·토글 7개·링크·상위 연결을 확인했고, 링크된 GitHub 경로 5개가 `6f3f324`에 있음을 확인했다.
+- **워크플로 §7 완료 정의**: 1~5는 충족했다. 6, 즉 사용자의 최종 결과 승인이 남았다.
+- **사용자가 할 수 있는 다음 확인**(Riot API 호출은 사용자가 직접 한다)
+  - 수집 탭에서 "패치 미확인 경기를 참고 기록으로 저장"을 켜고, 적은 경기 수로 수집한다.
+  - 참고 저장·거부 사유를 확인한다. 실제 응답의 형태 미확인 항목은 이 수집으로만 확인할 수 있다.
+- **작업트리**: `Library/wt/ki003`는 병합된 브랜치에 남아 있다(Unity Library 캐시 재사용용). 사용자 체크아웃의 `Assets/DefaultVolumeProfile.asset`·`start-claude.bat`·`AgentScripts/__pycache__/`는 건드리지 않았다.
+- **재개 시 첫 행동**: 사용자 최종 승인 여부를 확인한다. 승인되면 사이클을 완료로 표시한다.
+
+2026-11-30 검수 경로 변경, Claude Code 리뷰 반영: CodeRabbit 재검수 요청이 무료 한도로 처리되지 않았다. 사용자가 "코드 리뷰에 병목이 너무 심하기 때문에 CodeRabbit 자동 검수를 없애고 Claude Code의 내부 코드 리뷰로 대체해줘"라고 지시했다.
 
 - 규칙 변경은 [PR #47](https://github.com/Ghyeok/TFTDataAnalyzer/pull/47)로 main `979c245`에 병합했다. 현행 규칙: 기능·데이터·설정 PR은 최신 head에 `/code-review`(중요 PR은 high)를 실행하고, 반영 뒤 다시 리뷰해 새 정확성 지적 0이면 병합한다.
 - PR #46 `/code-review high`(`5689a32`): 차단 없음, nit 5건. 9차 `8e7e2ef`·`80fee58`로 반영했다. 관련 461/461.
