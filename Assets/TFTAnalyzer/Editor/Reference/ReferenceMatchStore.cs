@@ -42,6 +42,7 @@ namespace TFTAnalyzer.Editor.Reference
         private readonly Action<Stream, byte[]> _write;
         private readonly Action<Stream, long> _restore;
         private readonly Func<string, FileStream> _openLock;
+        private readonly Func<string, Stream> _openGeneration;
         private int _activeSessions;
 
         internal string DirectoryPath => Path.Combine(_paths.RootDirectory, "reference");
@@ -52,14 +53,15 @@ namespace TFTAnalyzer.Editor.Reference
         /// <summary>Open write sessions; closing a session decrements it.</summary>
         internal int ActiveSessions => Volatile.Read(ref _activeSessions);
 
-        /// <summary>Write/restore/lock-open hooks exist only for deterministic failure tests.</summary>
+        /// <summary>Write/restore/lock-open/generation-read hooks exist only for deterministic failure tests.</summary>
         internal ReferenceMatchStore(AnalyzerStorePaths paths, Action<Stream, byte[]> write = null, Action<Stream, long> restore = null,
-            Func<string, FileStream> openLock = null)
+            Func<string, FileStream> openLock = null, Func<string, Stream> openGeneration = null)
         {
             _paths = paths ?? throw new ArgumentNullException(nameof(paths));
             _write = write ?? ((stream, bytes) => stream.Write(bytes, 0, bytes.Length));
             _restore = restore ?? ((stream, length) => { stream.SetLength(length); stream.Flush(); ((FileStream)stream).Flush(true); });
             _openLock = openLock ?? (path => new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None));
+            _openGeneration = openGeneration ?? (path => new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read));
         }
 
         /// <summary>Lowercase hex HMAC-SHA256 of the match ID; the ID itself never leaves memory.</summary>
@@ -92,8 +94,13 @@ namespace TFTAnalyzer.Editor.Reference
                     if (recovered == null) return new ReferenceWriteSession(this, ReferenceSaveResult.Corrupt, null, null);
                     var key = ReadKey();
                     if (recovered.Count > 0 && key == null) return new ReferenceWriteSession(this, ReferenceSaveResult.KeyUnavailable, null, null);
+                    // Read the generation before creating the session: a failure here must not leave an open session
+                    // (ActiveSessions) or uncleared key bytes behind the Failed session returned below.
+                    FileGeneration generation;
+                    try { generation = ReadGeneration(); }
+                    catch { if (key != null) Array.Clear(key, 0, key.Length); throw; }
                     var session = new ReferenceWriteSession(this, null, recovered, key);
-                    session.Generation = ReadGeneration();
+                    session.Generation = generation;
                     return session;
                 }
             }
@@ -347,7 +354,7 @@ namespace TFTAnalyzer.Editor.Reference
             if (!File.Exists(RecordsPath)) return FileGeneration.Absent;
             long length;
             byte[] window;
-            using (var file = new FileStream(RecordsPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+            using (var file = _openGeneration(RecordsPath))
             {
                 length = file.Length;
                 // One record line (at most 64KiB plus newline) and one tail (at most 64KiB) fit in this window.

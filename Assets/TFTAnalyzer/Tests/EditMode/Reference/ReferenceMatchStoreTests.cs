@@ -487,6 +487,23 @@ namespace TFTAnalyzer.Tests.Reference
         }
 
         [Test]
+        public void GenerationReadFailureWhileOpeningLeavesOnlyTheReturnedFailedSession()
+        {
+            Assert.That(SaveOnce("M1"), Is.EqualTo(ReferenceSaveResult.Saved));
+            var store = new ReferenceMatchStore(_paths, openGeneration: path => throw new IOException("synthetic generation failure"));
+            var session = store.OpenSession();
+            try
+            {
+                Assert.That(store.ActiveSessions, Is.EqualTo(1), "No half-built session is left open.");
+                Assert.That(session.HasKeyMaterial, Is.False);
+                Assert.That(session.Save(Record(), "M2", CancellationToken.None), Is.EqualTo(ReferenceSaveResult.Failed));
+            }
+            finally { session.Dispose(); }
+            Assert.That(store.ActiveSessions, Is.Zero);
+            Assert.That(File.ReadAllLines(RecordsPath), Has.Length.EqualTo(1));
+        }
+
+        [Test]
         public void OpeningASessionObservesCancellationAndLeavesNoOpenSession()
         {
             Assert.That(SaveOnce("M1"), Is.EqualTo(ReferenceSaveResult.Saved));
@@ -535,6 +552,7 @@ namespace TFTAnalyzer.Tests.Reference
         {
             Assert.That(SaveOnce("M1"), Is.EqualTo(ReferenceSaveResult.Saved));
             var key = File.ReadAllBytes(KeyPath);
+            var m1Length = new FileInfo(RecordsPath).Length;
             using (var first = _store.OpenSession())
             {
                 Assert.That(first.Save(Record(), "M1", CancellationToken.None), Is.EqualTo(ReferenceSaveResult.Duplicate));
@@ -547,6 +565,7 @@ namespace TFTAnalyzer.Tests.Reference
                     Assert.That(second.Save(Record(), "M2", CancellationToken.None), Is.EqualTo(ReferenceSaveResult.Saved));
                 Assert.That(File.ReadAllBytes(KeyPath), Is.EqualTo(key), "Precondition: the same key was adopted.");
                 lengthBefore = new FileInfo(RecordsPath).Length;
+                Assert.That(lengthBefore, Is.EqualTo(m1Length), "Precondition: the external M2 file has exactly the M1 file's length.");
                 Assert.That(File.ReadAllLines(RecordsPath), Has.Length.EqualTo(1), "Precondition: one line of the same length as before.");
                 Assert.That(first.Save(Record(), "M2", CancellationToken.None), Is.EqualTo(ReferenceSaveResult.Duplicate),
                     "The session notices the replaced file and recovers before checking duplicates.");
