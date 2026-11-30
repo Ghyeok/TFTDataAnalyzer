@@ -1,6 +1,7 @@
 using Newtonsoft.Json;
 using TFTAnalyzer.Analytics;
 using TFTAnalyzer.Domain;
+using TFTAnalyzer.Editor.Reference;
 
 namespace TFTAnalyzer.Editor.RiotApi
 {
@@ -15,14 +16,18 @@ namespace TFTAnalyzer.Editor.RiotApi
         // Provenance is bound by the extractor and checked against published data by the store.
         [JsonIgnore] internal CatalogIdentity ReferenceCatalogIdentity { get; }
         [JsonIgnore] internal string ReferenceCatalogHash { get; }
+        /// <summary>Separate reference outcome; null without a reference reader or when the normal path accepted.</summary>
+        [JsonIgnore] internal ReferenceReadOutcome Reference { get; }
 
         internal MatchReadWithIncompleteResult(AnonymizationResult normalResult, MatchPayloadException failure,
             IncompleteMatchCandidate candidate = null, string incompleteMatchHash = null,
-            CatalogIdentity referenceCatalogIdentity = null, string referenceCatalogHash = null)
+            CatalogIdentity referenceCatalogIdentity = null, string referenceCatalogHash = null,
+            ReferenceReadOutcome reference = null)
         {
             NormalResult = normalResult; Failure = failure;
             IncompleteCandidate = candidate; IncompleteMatchHash = incompleteMatchHash;
             ReferenceCatalogIdentity = referenceCatalogIdentity; ReferenceCatalogHash = referenceCatalogHash;
+            Reference = reference;
         }
     }
 }

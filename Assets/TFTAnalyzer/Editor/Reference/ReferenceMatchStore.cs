@@ -21,7 +21,10 @@ namespace TFTAnalyzer.Editor.Reference
         internal IReadOnlyList<ReferenceMatchRecord> Records { get; }
 
         internal ReferenceReadResult(ReferenceReadStatus status, bool keyAvailable, IReadOnlyList<ReferenceMatchRecord> records)
-        { Status = status; KeyAvailable = keyAvailable; Records = records ?? Array.Empty<ReferenceMatchRecord>(); }
+        {
+            Status = status; KeyAvailable = keyAvailable;
+            Records = Array.AsReadOnly(records == null ? Array.Empty<ReferenceMatchRecord>() : System.Linq.Enumerable.ToArray(records));
+        }
     }
 
     /// <summary>

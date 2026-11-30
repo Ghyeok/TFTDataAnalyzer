@@ -12,6 +12,8 @@ namespace TFTAnalyzer.Editor.RiotApi
         public int QueueId { get; }
         public string TierBucket { get; }
         public int MaximumUniqueMatches { get; }
+        /// <summary>Saves patch-unconfirmed responses to the separate reference store; off unless explicitly chosen.</summary>
+        public bool SaveReference { get; }
         private static readonly HashSet<string> Tiers = new HashSet<string>(new[]
         {
             "IRON", "BRONZE", "SILVER", "GOLD", "PLATINUM", "EMERALD", "DIAMOND", "MASTER", "GRANDMASTER",
@@ -23,7 +25,7 @@ namespace TFTAnalyzer.Editor.RiotApi
 
         /// <summary>Validates a bounded request before credentials, seeds or transport are accessed.</summary>
         public MatchCollectionRequest(string platform, CatalogIdentity activeCatalog, int queueId,
-            string tierBucket, int maximumUniqueMatches = 100)
+            string tierBucket, int maximumUniqueMatches = 100, bool saveReference = false)
         {
             ActiveCatalog = activeCatalog ?? throw new ArgumentNullException(nameof(activeCatalog));
             Region = RiotRouting.ForPlatform(platform);
@@ -34,6 +36,7 @@ namespace TFTAnalyzer.Editor.RiotApi
             QueueId = queueId;
             TierBucket = tierBucket;
             MaximumUniqueMatches = maximumUniqueMatches;
+            SaveReference = saveReference;
         }
     }
 }
