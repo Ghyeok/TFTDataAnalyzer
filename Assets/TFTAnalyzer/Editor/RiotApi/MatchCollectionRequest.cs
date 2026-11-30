@@ -18,6 +18,9 @@ namespace TFTAnalyzer.Editor.RiotApi
             "CHALLENGER", "MASTER+", "DIAMOND+", "ALL", "UNKNOWN", "UNRANKED"
         }, StringComparer.Ordinal);
 
+        /// <summary>Shares the exact case-sensitive tier-bucket allowlist with separately stored request labels.</summary>
+        internal static bool IsSupportedTierBucket(string value) => value != null && Tiers.Contains(value);
+
         /// <summary>Validates a bounded request before credentials, seeds or transport are accessed.</summary>
         public MatchCollectionRequest(string platform, CatalogIdentity activeCatalog, int queueId,
             string tierBucket, int maximumUniqueMatches = 100)
