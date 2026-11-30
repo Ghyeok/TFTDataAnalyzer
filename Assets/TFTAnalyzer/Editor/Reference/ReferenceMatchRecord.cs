@@ -11,7 +11,7 @@ namespace TFTAnalyzer.Editor.Reference
     /// One patch-unconfirmed lobby. It has no members for augments, game_version, catalog, last_round,
     /// match identifiers or player identifiers; only request labels, static IDs and placements.
     /// </summary>
-    internal sealed class ReferenceMatchRecord
+    public sealed class ReferenceMatchRecord
     {
         internal const int SchemaVersion = 1;
         internal const int MaxUnits = 64, MaxTraits = 64, MaxItems = 16;

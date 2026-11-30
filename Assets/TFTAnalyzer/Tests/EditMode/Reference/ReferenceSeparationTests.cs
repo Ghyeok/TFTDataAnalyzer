@@ -64,6 +64,15 @@ namespace TFTAnalyzer.Tests.Reference
         }
 
         [Test]
+        public void StoreAndSessionNeverTakeTheSharedGate()
+        {
+            var gateRule = IlReferenceScanner.Rule(type => type == typeof(TFTAnalyzer.Editor.UI.AnalyzerStoreOperations));
+            Assert.That(Scan(new[] { typeof(ReferenceMatchStore), typeof(ReferenceWriteSession), typeof(ReferenceStoreSource) }, gateRule), Is.Empty,
+                "The gate is taken once by the caller; the store itself never acquires it.");
+            Assert.That(Scan(new[] { typeof(ReferenceAnalysisViewModel) }, gateRule), Is.Not.Empty, "Positive control: the view model owns the gate call.");
+        }
+
+        [Test]
         public void RecordTypesHaveOnlyAllowlistedMembers()
         {
             const BindingFlags all = IlReferenceScanner.All;

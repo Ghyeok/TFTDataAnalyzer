@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using TFTAnalyzer.Editor.Reference;
 using TFTAnalyzer.Editor.RiotApi;
 
 namespace TFTAnalyzer.Editor.UI.Collection
@@ -21,6 +23,13 @@ namespace TFTAnalyzer.Editor.UI.Collection
         public int IncompleteDuplicate { get; }
         public int IncompleteFailed { get; }
         public int IncompleteFull { get; }
+        public int ReferenceSaved { get; }
+        public int ReferenceDuplicate { get; }
+        public int ReferenceFull { get; }
+        public int ReferenceRejected { get; }
+        public IReadOnlyDictionary<string, int> ReferenceRejectedByReason { get; } = new Dictionary<string, int>();
+        public int ReferenceFailed { get; }
+        public ReferenceLatchReason ReferenceLatchReason { get; }
         public int IdPages { get; }
         public bool Cancelled { get; }
         public bool ScanLimitReached { get; }
@@ -50,6 +59,13 @@ namespace TFTAnalyzer.Editor.UI.Collection
             IncompleteDuplicate = summary.IncompleteDuplicate;
             IncompleteFailed = summary.IncompleteFailed;
             IncompleteFull = summary.IncompleteFull;
+            ReferenceSaved = summary.ReferenceSaved;
+            ReferenceDuplicate = summary.ReferenceDuplicate;
+            ReferenceFull = summary.ReferenceFull;
+            ReferenceRejected = summary.ReferenceRejected;
+            ReferenceRejectedByReason = summary.ReferenceRejectedByReason;
+            ReferenceFailed = summary.ReferenceFailed;
+            ReferenceLatchReason = summary.ReferenceLatchReason;
             IdPages = summary.IdPages;
             Cancelled = summary.Cancelled;
             ScanLimitReached = summary.ScanLimitReached;

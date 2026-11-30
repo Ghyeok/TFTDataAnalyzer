@@ -9,11 +9,11 @@ using TFTAnalyzer.Editor.Persistence;
 namespace TFTAnalyzer.Editor.Reference
 {
     internal enum ReferenceSaveResult { Saved, Duplicate, Full, Unavailable, Corrupt, KeyUnavailable, Failed }
-    internal enum ReferenceReadStatus { Empty, Ready, Corrupt, Unavailable, Failed }
-    internal enum ReferenceDeleteResult { Deleted, Unavailable, Failed }
+    public enum ReferenceReadStatus { Empty, Ready, Corrupt, Unavailable, Failed }
+    public enum ReferenceDeleteResult { Deleted, Unavailable, Failed }
 
-    /// <summary>All complete records, or a status without partial results.</summary>
-    internal sealed class ReferenceReadResult
+    /// <summary>All complete records, or a status without partial results. Public only as an opaque source result.</summary>
+    public sealed class ReferenceReadResult
     {
         internal ReferenceReadStatus Status { get; }
         /// <summary>False when records exist without a valid key: readable, but saving is refused.</summary>

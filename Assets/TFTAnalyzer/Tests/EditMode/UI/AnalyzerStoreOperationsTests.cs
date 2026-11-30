@@ -81,6 +81,46 @@ namespace TFTAnalyzer.Tests.UI
             Assert.That(await coordinator.RunAsync(() => Task.FromResult(3), CancellationToken.None), Is.EqualTo(3));
         }
 
+        [Test]
+        public async Task TryRunNeverWaitsAndNeverRunsWhenTheGateIsHeld()
+        {
+            var coordinator = new AnalyzerStoreOperations();
+            var release = new TaskCompletionSource<int>();
+            var first = coordinator.RunAsync(() => release.Task, CancellationToken.None);
+            var entered = false;
+            var attempt = coordinator.TryRunAsync(() => { entered = true; return Task.FromResult(2); }, CancellationToken.None);
+            try
+            {
+                Assert.That(attempt.IsCompleted, Is.True, "TryRunAsync returns immediately instead of queueing.");
+                var (ran, value) = await attempt;
+                Assert.That(ran, Is.False);
+                Assert.That(value, Is.Zero);
+                Assert.That(entered, Is.False);
+                Assert.That(coordinator.IsHeld, Is.True);
+            }
+            finally { release.TrySetResult(1); await first; }
+            Assert.That(entered, Is.False, "A refused attempt never runs later.");
+            Assert.That(coordinator.IsHeld, Is.False);
+        }
+
+        [Test]
+        public async Task TryRunHoldsTheGateWhileRunningAndReleasesItAfterFailure()
+        {
+            var coordinator = new AnalyzerStoreOperations();
+            bool? heldInside = null;
+            var (ran, value) = await coordinator.TryRunAsync(() => { heldInside = coordinator.IsHeld; return Task.FromResult(7); }, CancellationToken.None);
+            Assert.That(ran, Is.True);
+            Assert.That(value, Is.EqualTo(7));
+            Assert.That(heldInside, Is.True);
+            Assert.That(coordinator.Entered, Is.EqualTo(1));
+            try { await coordinator.TryRunAsync<int>(() => throw new IOException("synthetic"), CancellationToken.None); Assert.Fail(); }
+            catch (IOException) { }
+            Assert.That(coordinator.IsHeld, Is.False);
+            Assert.That(coordinator.Entered, Is.EqualTo(2));
+            Assert.That(await coordinator.RunAsync(() => Task.FromResult(3), CancellationToken.None), Is.EqualTo(3));
+            Assert.That(coordinator.Entered, Is.EqualTo(3));
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public async Task CollectionCannotSendWhileAnotherStoreOperationOwnsTheCoordinator(bool cancel)

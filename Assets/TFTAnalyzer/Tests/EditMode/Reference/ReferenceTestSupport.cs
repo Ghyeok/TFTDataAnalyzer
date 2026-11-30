@@ -67,6 +67,51 @@ namespace TFTAnalyzer.Tests.Reference
         }
     }
 
+    /// <summary>Fabricated records for view-model tests: every board has U9 and active T1; only placement 1 has I1.</summary>
+    internal static class ReferenceLobbies
+    {
+        internal static ReferenceMatchRecord[] Build(int count, string region = "asia")
+        {
+            var result = new ReferenceMatchRecord[count];
+            for (var m = 0; m < count; m++)
+            {
+                var day = m == 0 ? null : "2026-11-" + (10 + m % 10).ToString("00", System.Globalization.CultureInfo.InvariantCulture);
+                result[m] = new ReferenceMatchRecord(null, 18, 1100, region, "MASTER+", "6", day,
+                    Enumerable.Range(1, 8).Select(p => new ReferenceParticipant(p,
+                        new[] { new ReferenceUnit("U9", 2, p == 1 ? new[] { "I1" } : new string[0]) },
+                        new[] { new ReferenceTrait("T1", 1) })));
+            }
+            return result;
+        }
+
+        internal static ReferenceReadResult Result(ReferenceReadStatus status, bool keyAvailable = true, params ReferenceMatchRecord[] records) =>
+            new ReferenceReadResult(status, keyAvailable, records);
+    }
+
+    /// <summary>Counts source calls and records whether the shared gate was held during each call.</summary>
+    internal sealed class FakeReferenceSource : IReferenceSource
+    {
+        internal int Reads, Deletes;
+        internal Func<ReferenceReadResult> Next = () => ReferenceLobbies.Result(ReferenceReadStatus.Ready, true, ReferenceLobbies.Build(13));
+        internal ReferenceDeleteResult DeleteResult = ReferenceDeleteResult.Deleted;
+        internal Editor.UI.AnalyzerStoreOperations Gate;
+        internal bool? GateHeldDuringRead, GateHeldDuringDelete;
+
+        public ReferenceReadResult Read(CancellationToken token)
+        {
+            Interlocked.Increment(ref Reads);
+            GateHeldDuringRead = Gate?.IsHeld;
+            return Next();
+        }
+
+        public ReferenceDeleteResult DeleteAll(CancellationToken token)
+        {
+            Interlocked.Increment(ref Deletes);
+            GateHeldDuringDelete = Gate?.IsHeld;
+            return DeleteResult;
+        }
+    }
+
     /// <summary>Nonseekable fabricated response with optional I/O failure and per-read callback.</summary>
     internal sealed class OnePassStream : Stream
     {

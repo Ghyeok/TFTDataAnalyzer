@@ -9,6 +9,7 @@ using TFTAnalyzer.Editor.UI.Collection;
 using TFTAnalyzer.Editor.UI.Analysis;
 using TFTAnalyzer.Editor.UI.About;
 using TFTAnalyzer.Editor.Compliance;
+using TFTAnalyzer.Editor.Reference;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -19,7 +20,9 @@ namespace TFTAnalyzer.Editor.UI
     {
         internal void Configure(DataManagerViewModel data, CollectionViewModel collection,
             AnalysisViewModel analysis, AboutViewModel about, System.Func<string, bool> confirmImport,
-            System.Func<string, bool> confirmCollection, StaticVersionCheckScheduler versionCheck = null)
+            System.Func<string, bool> confirmCollection, StaticVersionCheckScheduler versionCheck = null,
+            ReferenceAnalysisViewModel reference = null, IReferenceSource referenceSource = null,
+            System.Func<string, bool> confirmReferenceDelete = null)
         {
             if (rootVisualElement.childCount != 0 || _dataManager != null || _collection != null || _analysis != null || _about != null)
                 throw new System.InvalidOperationException("Configure the window before GUI creation.");
@@ -30,6 +33,9 @@ namespace TFTAnalyzer.Editor.UI
             _confirmImport = confirmImport ?? throw new System.ArgumentNullException(nameof(confirmImport));
             _confirmCollection = confirmCollection ?? throw new System.ArgumentNullException(nameof(confirmCollection));
             _versionCheck = versionCheck;
+            _reference = reference;
+            _referenceSource = referenceSource;
+            _confirmReferenceDelete = confirmReferenceDelete;
             _configured = true;
         }
         private const string UxmlPath = "Assets/TFTAnalyzer/Editor/UI/TftDataAnalyzerWindow.uxml";
@@ -47,6 +53,10 @@ namespace TFTAnalyzer.Editor.UI
         private IncompleteRecordsTab _incompleteRecordsBinding;
         private AnalysisViewModel _analysis;
         private AnalysisTab _analysisBinding;
+        private ReferenceAnalysisViewModel _reference;
+        private ReferenceAnalysisTab _referenceBinding;
+        private IReferenceSource _referenceSource;
+        private System.Func<string, bool> _confirmReferenceDelete;
         private AboutViewModel _about;
         private AboutTab _aboutBinding;
         private StaticVersionCheckScheduler _versionCheck;
@@ -77,6 +87,8 @@ namespace TFTAnalyzer.Editor.UI
             _incompleteRecordsBinding = null;
             _analysisBinding?.Dispose();
             _analysisBinding = null;
+            _referenceBinding?.Dispose();
+            _referenceBinding = null;
             _aboutBinding?.Dispose();
             _aboutBinding = null;
             if (_versionCheck != null) _versionCheck.Changed -= RenderVersionNotice;
@@ -124,6 +136,16 @@ namespace TFTAnalyzer.Editor.UI
                 _analysis = new AnalysisViewModel(new AnalysisService(new ObservationStore(paths), new AggregateStore(paths),
                     provider: new ReviewedAugmentPolicyProvider(paths.ProjectRoot)));
             }
+            // The reference section reads only its injected source (default: the separate reference store) and only when expanded.
+            if (_reference == null)
+                _reference = new ReferenceAnalysisViewModel(_referenceSource ?? new ReferenceStoreSource(
+                    new ReferenceMatchStore(new AnalyzerStorePaths(Path.GetDirectoryName(Application.dataPath)))));
+            _collection.Changed -= SyncReferenceCollection;
+            _collection.Changed += SyncReferenceCollection;
+            _analysis.Changed -= SyncReferenceMinimum;
+            _analysis.Changed += SyncReferenceMinimum;
+            SyncReferenceCollection();
+            SyncReferenceMinimum();
             _dataManager.Changed -= SyncCollectionCatalog;
             _dataManager.Changed += SyncCollectionCatalog;
             _dataManager.Changed -= RenderVersionNotice;
@@ -141,6 +163,8 @@ namespace TFTAnalyzer.Editor.UI
             _analysisBinding = new AnalysisTab(tree.Q("analysis-tab"), _analysis,
                 () => EditorUtility.SaveFilePanel("개인 연구용 과거 관측 CSV 저장", "", "tft-historical-observations", "csv"),
                 (path, rows, filters) => exporter.Save(path, rows, filters));
+            _referenceBinding = new ReferenceAnalysisTab(tree.Q("reference-analysis"), _reference,
+                _confirmReferenceDelete ?? (text => EditorUtility.DisplayDialog("참고 기록 모두 삭제", text, "모두 삭제", "취소")));
             if (_about == null)
                 _about = new AboutViewModel(new ComplianceSettingsStore(Path.GetDirectoryName(Application.dataPath)));
             _aboutBinding = new AboutTab(tree.Q("about-tab"), _about,
@@ -166,8 +190,15 @@ namespace TFTAnalyzer.Editor.UI
                 value.Identity.Equals(_dataManager.ActiveIdentity));
             _collection?.SetCatalog(row?.Catalog, row?.Identity);
             _analysis?.SetCatalog(row?.Catalog, row?.Identity);
+            _reference?.SetCatalog(row?.Catalog);
             _browser?.SetCatalog(row?.Catalog, row?.Identity);
         }
+
+        /// <summary>A run in this window disables reference reading and deletion until it settles.</summary>
+        private void SyncReferenceCollection() => _reference?.SetCollectionRunning(_collection != null && _collection.IsBusy);
+
+        /// <summary>The reference floor is max(100, the analysis tab's minimum sample input).</summary>
+        private void SyncReferenceMinimum() { if (_analysis != null) _reference?.SetMinimumSamples(_analysis.MinimumSamples); }
 
         private void OnDisable()
         {
@@ -184,6 +215,14 @@ namespace TFTAnalyzer.Editor.UI
             _incompleteRecordsBinding = null;
             _analysisBinding?.Dispose();
             _analysisBinding = null;
+            _referenceBinding?.Dispose();
+            _referenceBinding = null;
+            if (_collection != null) _collection.Changed -= SyncReferenceCollection;
+            if (_analysis != null) _analysis.Changed -= SyncReferenceMinimum;
+            _reference?.Dispose();
+            _reference = null;
+            _referenceSource = null;
+            _confirmReferenceDelete = null;
             _aboutBinding?.Dispose();
             _aboutBinding = null;
             _about = null;

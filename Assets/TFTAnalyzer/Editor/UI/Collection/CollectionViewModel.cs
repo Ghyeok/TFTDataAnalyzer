@@ -35,6 +35,15 @@ namespace TFTAnalyzer.Editor.UI.Collection
         public string TierBucket { get; private set; } = "ALL";
         public int MaximumMatches { get; private set; } = 100;
         public CollectionProgressViewModel Progress { get; private set; } = new CollectionProgressViewModel();
+        /// <summary>Patch-unconfirmed responses go to the separate reference store; off by default, fixed during a run.</summary>
+        public bool SaveReference { get; private set; }
+
+        public void SetSaveReference(bool value)
+        {
+            if (_disposed || IsBusy || SaveReference == value) return;
+            SaveReference = value;
+            Notify();
+        }
 
         internal int DraftQueueId => _inputQueue;
         internal int DraftMaximumMatches => _inputMaximum;
@@ -152,7 +161,7 @@ namespace TFTAnalyzer.Editor.UI.Collection
             try
             {
                 if (!_inputValid || catalog == null || identity == null || confirm == null) throw new ArgumentException();
-                request = new MatchCollectionRequest(Platform, identity, QueueId, TierBucket, MaximumMatches);
+                request = new MatchCollectionRequest(Platform, identity, QueueId, TierBucket, MaximumMatches, SaveReference);
             }
             catch (ArgumentException)
             {
@@ -182,7 +191,8 @@ namespace TFTAnalyzer.Editor.UI.Collection
                               $"큐: {request.QueueId}\n티어 기록 라벨: {request.TierBucket} (실제 랭크를 검증하지 않음)\n" +
                               $"고유 경기 상세 시도 상한: {request.MaximumUniqueMatches}\n" +
                               "사용자 제공 시드만 조회하며 다른 참가자로 시드를 확장하지 않습니다.\n" +
-                              "상한은 저장 성공 수가 아닌 고유 경기 상세 조회 시도 수입니다. 필터·중복·실패로 저장 수는 작을 수 있습니다.";
+                              "상한은 저장 성공 수가 아닌 고유 경기 상세 조회 시도 수입니다. 필터·중복·실패로 저장 수는 작을 수 있습니다.\n" +
+                              "참고 기록 저장(패치 미확인, 확정 통계와 분리): " + (request.SaveReference ? "켜짐" : "꺼짐");
                 var approved = confirm(summary);
                 if (_disposed) return;
                 if (!approved)
@@ -254,7 +264,8 @@ namespace TFTAnalyzer.Editor.UI.Collection
                 Progress.QuarantineReportFailed, Progress.QuarantineReportTruncated, Progress.FailedUnsupportedVersion,
                 Progress.FailedGameVersion, Progress.FailedAugments, Progress.FailedPayload,
                 Progress.FailedApi + additionalApiFailures, Progress.IncompleteSaved, Progress.IncompleteDuplicate,
-                Progress.IncompleteFailed, Progress.IncompleteFull);
+                Progress.IncompleteFailed, Progress.IncompleteFull, Progress.ReferenceSaved, Progress.ReferenceDuplicate,
+                Progress.ReferenceFull, Progress.ReferenceRejectedByReason, Progress.ReferenceFailed, Progress.ReferenceLatchReason);
 
         private void ApplyResult(MatchCollectionSummary result)
         {
