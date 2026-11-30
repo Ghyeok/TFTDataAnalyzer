@@ -76,7 +76,8 @@ namespace TFTAnalyzer.Editor.Reference
 
         /// <summary>
         /// Recovers once into memory. Without a reference directory it opens an empty session and creates nothing.
-        /// Never throws; a failed open yields a session whose every save returns that status.
+        /// Throws only <see cref="OperationCanceledException"/> when <paramref name="token"/> is cancelled (no session is
+        /// left open); every other failure yields a session whose every save returns that status.
         /// </summary>
         internal ReferenceWriteSession OpenSession(CancellationToken token = default(CancellationToken))
         {
@@ -181,10 +182,19 @@ namespace TFTAnalyzer.Editor.Reference
                         var recovered = Recover(true, false, token);
                         if (recovered == null) return ReferenceSaveResult.Corrupt;
                         var current = ReadKey();
-                        var same = session.Key == null ? current == null : current != null && Same(current, session.Key);
-                        if (current != null) Array.Clear(current, 0, current.Length);
-                        if (!same || (recovered.Count > 0 && session.Key == null)) return ReferenceSaveResult.KeyUnavailable;
-                        session.Replace(recovered);
+                        if (session.Key == null && recovered.Count == 0 && current != null)
+                        {
+                            // Only a trimmed tail and no records: adopt the valid key, exactly as the same-length branch does.
+                            session.Replace(recovered);
+                            session.SetKey(current);
+                        }
+                        else
+                        {
+                            var same = session.Key == null ? current == null : current != null && Same(current, session.Key);
+                            if (current != null) Array.Clear(current, 0, current.Length);
+                            if (!same || (recovered.Count > 0 && session.Key == null)) return ReferenceSaveResult.KeyUnavailable;
+                            session.Replace(recovered);
+                        }
                     }
                     else if (session.Key != null)
                     {

@@ -176,6 +176,22 @@ namespace TFTAnalyzer.Tests.Reference
         }
 
         [Test]
+        public async Task CollectionEndingWhileCollapsedMakesTheNextExpansionReadAgain()
+        {
+            await ExpandAsync();
+            _vm.SetExpanded(false);
+            _vm.SetCollectionRunning(true);
+            _vm.SetCollectionRunning(false);
+            Assert.That(_source.Reads, Is.EqualTo(1), "A collapsed section still never reads.");
+            _vm.SetExpanded(true);
+            await _vm.Pending;
+            Assert.That(_source.Reads, Is.EqualTo(2), "Records a collection may have added are read on the next expansion.");
+            _vm.SetExpanded(false);
+            _vm.SetExpanded(true);
+            Assert.That(_source.Reads, Is.EqualTo(2), "Without a collection in between, the loaded result is kept.");
+        }
+
+        [Test]
         public async Task ReadWaitsForAnotherOperationAndShowsReading()
         {
             var release = new TaskCompletionSource<int>();

@@ -455,6 +455,38 @@ namespace TFTAnalyzer.Tests.Reference
         }
 
         [Test]
+        public void TailOnlyRecoveryAdoptsAValidKeyInsteadOfLatching()
+        {
+            using (var session = _store.OpenSession())
+            {
+                Assert.That(session.HasKeyMaterial, Is.False, "Precondition: no directory, no key, zero records.");
+                Directory.CreateDirectory(Dir);
+                File.WriteAllBytes(KeyPath, FixedKey());
+                File.WriteAllText(RecordsPath, "{\"schema\":1,\"key\":\"ab");
+                Assert.That(session.Save(Record(), "M1", CancellationToken.None), Is.EqualTo(ReferenceSaveResult.Saved),
+                    "A length change from an unterminated tail with zero records keeps the run saving.");
+                Assert.That(session.Save(Record(), "M2", CancellationToken.None), Is.EqualTo(ReferenceSaveResult.Saved));
+            }
+            Assert.That(File.ReadAllBytes(KeyPath), Is.EqualTo(FixedKey()));
+            var lines = File.ReadAllLines(RecordsPath);
+            Assert.That(lines, Has.Length.EqualTo(2));
+            Assert.That((string)JObject.Parse(lines[0])["key"], Is.EqualTo(ReferenceMatchStore.MatchKey(FixedKey(), "M1")));
+        }
+
+        [Test]
+        public void RecoveredRecordsWithAKeyTheSessionNeverHadStayKeyUnavailable()
+        {
+            using (var session = _store.OpenSession())
+            {
+                Assert.That(SaveOnce("OTHER", new ReferenceMatchStore(_paths)), Is.EqualTo(ReferenceSaveResult.Saved));
+                var before = File.ReadAllBytes(RecordsPath);
+                Assert.That(session.Save(Record(), "M1", CancellationToken.None), Is.EqualTo(ReferenceSaveResult.KeyUnavailable),
+                    "Records written meanwhile under a key this session did not hold are not mixed with its writes.");
+                Assert.That(File.ReadAllBytes(RecordsPath), Is.EqualTo(before));
+            }
+        }
+
+        [Test]
         public void OpeningASessionObservesCancellationAndLeavesNoOpenSession()
         {
             Assert.That(SaveOnce("M1"), Is.EqualTo(ReferenceSaveResult.Saved));

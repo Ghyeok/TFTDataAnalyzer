@@ -125,6 +125,8 @@ namespace TFTAnalyzer.Editor.Reference
         {
             if (_disposed || CollectionRunning == running) return;
             CollectionRunning = running;
+            // A finished run may have added records: read now if expanded, otherwise on the next expansion.
+            if (!running && !Expanded) _loaded = false;
             if (!running && Expanded && !IsBusy) Pending = RefreshAsync();
             else Notify();
         }
