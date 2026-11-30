@@ -1,0 +1,26 @@
+{
+  "taskId": "2026-11-30-ki003-phase2-recheck-v4",
+  "inputDigest": "413607b76e5000511bedd4e646db355be8ba531f9c25238fc8b648b251454a8a",
+  "requestedModel": "gemini-4-argon-medium",
+  "requestedEffort": "medium",
+  "cliVersion": "1.5.20",
+  "profile": "scoped supplied planning text only",
+  "accessRestrictionVerified": false,
+  "requestSent": true,
+  "toolAttempts": [],
+  "protocolSucceeded": true,
+  "failure": null,
+  "ownedPid": 9664,
+  "initModel": "gemini-4-argon-medium",
+  "status": "SUCCESS",
+  "usage": {
+    "input_tokens": 26050,
+    "output_tokens": 865,
+    "thinking_tokens": 0,
+    "cache_read_tokens": 0,
+    "total_tokens": 26915
+  },
+  "responseSeconds": 17.3223896,
+  "exitCode": 0,
+  "durationSeconds": 23.596
+}

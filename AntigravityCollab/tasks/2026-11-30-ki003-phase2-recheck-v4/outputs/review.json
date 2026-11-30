@@ -1,0 +1,26 @@
+{
+  "findings": [
+    {
+      "action": "Specify in §3 ReferenceMatchRecord and §2/§5 that `region` and `tierBucket` injected from `MatchCollectionRequest` must be validated or canonicalized against an explicit allowlist of canonical region and tier-bucket codes (both at save time and during strict record deserialization in §3/§4), rejecting arbitrary, whitespace-padded, or case-variant strings and ensuring no user-entered identifier or seed string can be passed through request labels.",
+      "impact": "`region` and `tierBucket` are copied from `MatchCollectionRequest` into `ReferenceMatchRecord` (§3) and used as selection/aggregation keys (§6), but unlike response fields in §2, the plan defines no allowlist, format, or case-normalization contract for them on write or on strict deserialization. Inconsistent casing or unvalidated request strings can fragment reference sample counts across duplicate scope keys (preventing buckets from reaching the 100-board floor) or persist unvalidated user input in the store.",
+      "inScope": true,
+      "reference": "inputs/revised-phase2-plan-v4.md (§3 참고 기록 ReferenceMatchRecord; §6 참고 집계와 평가)",
+      "severity": "P3"
+    },
+    {
+      "action": "Clarify in §6 how \"포함 경기 수\" (included match count) is handled when included board count `n` is below the effective sample floor (either show `n` only, or require `n` and included match count to share the same visibility rule in TODO 4 and TODO 5), and add explicit verification for `playedDayUtc == null` (\"날짜 미제공 n건\") rendering to TODO 4/TODO 5.",
+      "impact": "§6 states that when `n` is below the sample floor, both `n` and included match count (\"개수(n, 포함 경기 수)\") are shown while averages/rates/intervals are hidden, and §6 also specifies \"날짜 범위와 날짜 미제공 수\" in the summary. However, TODO 4 and TODO 5 only verify that averages/rates/intervals are null below the floor and do not test that `n` and included match count remain visible or that the missing-date count (`playedDayUtc: null`) and baseline 4.5 are accurately displayed.",
+      "inScope": true,
+      "reference": "inputs/revised-phase2-plan-v4.md (§6 참고 집계와 평가; TODO 4; TODO 5)",
+      "severity": "P3"
+    }
+  ],
+  "inputDigest": "413607b76e5000511bedd4e646db355be8ba531f9c25238fc8b648b251454a8a",
+  "taskId": "2026-11-30-ki003-phase2-recheck-v4",
+  "unverified": [
+    "The exact verbatim first-round findings of Reviewer A (A1–A4 in Phase2PlanningAgentA.md) and the revision 2 plan text are not included in the supplied prompt; their continued resolution in revision 4 was verified against the A1–A4 summaries and mappings documented in inputs/integration-review.md.",
+    "Whether `MatchCollectionRequest.Region` and `MatchCollectionRequest.TierBucket` are already constrained to canonical enum/allowlist values by existing codebase types (`MetricScope` / `MatchCollectionRequest`) could not be verified without repository file access.",
+    "Whether another open `TftDataAnalyzerWindow` instance in the same Editor process can trigger \"모두 삭제\" while collection is running (since §4 specifies cross-window reads wait asynchronously on `AnalyzerStoreOperations.Shared`, while §7 wires the collection-active disable signal from the window's `CollectionViewModel`), and whether a queued cross-window delete executing immediately after collection completes is prevented or intended."
+  ],
+  "verdict": "pass"
+}
