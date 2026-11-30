@@ -1,6 +1,18 @@
 # 실제 경기 분석 지원 체크포인트
 
-2026-11-30 2단계 기획 완료, 사용자 승인 대기(현재 위치): 승인 대상은 [Phase2ImplementationPlan.md](refined/Phase2ImplementationPlan.md) 4판이다.
+2026-11-30 A 4판 재확인과 5판, 사용자 승인 대기(현재 위치): 4판 승인 요청에 사용자가 "A 재확인 후 다시 결정"을 선택했다.
+
+- A 재확인: 새 동결 입력 `AntigravityCollab/tasks/2026-11-30-ki003-phase2-recheck-v4/`(inputDigest `413607b7…`, 47,493바이트)로 요청했다. 결과는 **pass**(P3 2, 미확인 3)이고, 출력 865토큰·17.3초였다.
+- 5판 반영
+  - 역직렬화 때 `region`·`tierBucket`을 허용목록으로 검사한다.
+  - 모두 삭제는 `TryRunAsync`로 게이트를 즉시 얻을 때만 실행하고, 순서는 "확인 → 게이트 → 잠금 → 삭제"다.
+  - 하한 미달 개수·날짜 미제공·기준선 표시를 검사한다.
+- B 5판 확인: **pass**(P3 1, 반영함). 같은 서브에이전트를 재사용했다. 누적 토큰 213,548.
+- 승인 대상: [Phase2ImplementationPlan.md](refined/Phase2ImplementationPlan.md) **5판**.
+- 승인 범위: 기획까지. 구현과 실제 Riot API 호출은 미승인이다. 제품 코드 변경 없음.
+- 재개 시 첫 행동: 사용자에게 5판 승인 여부를 확인한다. 승인되면 개발 단계로 전환한다.
+
+2026-11-30 2단계 기획 완료, 사용자 승인 대기(4판 기준, 이후 위 항목으로 갱신): 당시 승인 대상은 [Phase2ImplementationPlan.md](refined/Phase2ImplementationPlan.md) 4판이었다.
 
 - 재검토 결과
   - A: 2판 pass를 2회 재현했다. 다만 추론 토큰 0·약 7초라 검토 깊이는 미확인이다. 3·4판 재확인은 생략했다(이유는 통합 검토).
