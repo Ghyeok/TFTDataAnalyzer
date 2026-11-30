@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Newtonsoft.Json;
 using TFTAnalyzer.Analytics;
 using TFTAnalyzer.Domain;
+using TFTAnalyzer.Editor.Reference;
 using TFTAnalyzer.Editor.RiotApi;
 using TFTAnalyzer.Editor.UI;
 using TFTAnalyzer.Editor.UI.Collection;
@@ -25,6 +26,8 @@ public static class CollectionScopedVisualValidation
     /// <summary>Captures six fabricated failure categories at both supported widths without calling the API.</summary>
     public static Task<object> RunFailures() => Execute(false, false, false, true);
     public static Task<object> RunIncompleteDetails() => Execute(false, false, false, false, true);
+    /// <summary>Captures the reference checkbox, guidance and reference result line after one synthetic run at 940/500px.</summary>
+    public static Task<object> RunReferenceOption() => Execute(false, false, false, false, false, true);
 
     public static object CleanupLastOwned()
     {
@@ -43,7 +46,7 @@ public static class CollectionScopedVisualValidation
     }
 
     /// <summary>Owns one bounded capture run, closes its exact window, and verifies existing windows, frames and focus.</summary>
-    private static async Task<object> Execute(bool failAfterOpen, bool failBeforeShow=false, bool quarantine=false, bool failures=false, bool details=false)
+    private static async Task<object> Execute(bool failAfterOpen, bool failBeforeShow=false, bool quarantine=false, bool failures=false, bool details=false, bool reference=false)
     {
         var previousFocus = EditorWindow.focusedWindow;
         var existing = Resources.FindObjectsOfTypeAll<EditorWindow>();
@@ -58,8 +61,8 @@ public static class CollectionScopedVisualValidation
         var captures = new System.Collections.Generic.List<object>();
         var root = Path.Combine(Path.GetDirectoryName(Application.dataPath), "Library/TftAnalyzerValidation");
         var ownershipPath = Path.Combine(root, "collection-visual-owned.json");
-        var service = new OfflineStatus(quarantine, failures);
-        using (var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(quarantine || failures || details ? 12 : 5)))
+        var service = new OfflineStatus(quarantine, failures, reference);
+        using (var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(quarantine || failures || details || reference ? 12 : 5)))
         {
             try
             {
@@ -115,6 +118,28 @@ public static class CollectionScopedVisualValidation
                         await Task.Delay(250,deadline.Token);
                         stage="Details-"+width;
                         captures.Add(Capture(owned,root,"details"));
+                    }
+                }
+                else if (reference)
+                {
+                    var model = (CollectionViewModel)typeof(TftDataAnalyzerWindow)
+                        .GetField("_collection", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(owned);
+                    var toggle = owned.rootVisualElement.Q<Toggle>("collection-save-reference");
+                    if (toggle == null || toggle.value) throw new InvalidOperationException("Reference checkbox must start off.");
+                    toggle.value = true;
+                    stage="RunningSyntheticReference";
+                    await model.StartAsync(summary => summary.Contains("참고 기록 저장(패치 미확인, 확정 통계와 분리): 켜짐"));
+                    if (!model.SaveReference || model.Progress.ReferenceSaved != 2 || model.Progress.ReferenceRejected != 3)
+                        throw new InvalidOperationException("Synthetic reference run did not settle.");
+                    foreach (var width in new[] { 940, 500 })
+                    {
+                        owned.position = new Rect(80, 80, width, 700);
+                        owned.Focus(); owned.Repaint();
+                        await Task.Delay(250, deadline.Token);
+                        owned.rootVisualElement.Q<ScrollView>("collection-scroll").ScrollTo(toggle);
+                        await Task.Delay(250, deadline.Token);
+                        stage="Reference-" + width;
+                        captures.Add(Capture(owned, root, "reference"));
                     }
                 }
                 else if (quarantine || failures)
@@ -182,12 +207,13 @@ public static class CollectionScopedVisualValidation
             BeforeContainerIds=beforeContainerIds,AfterContainerIds=afterContainerIds,
             AddedContainers=addedContainers,MissingContainers=missingContainers,
             OwnedWindowsRemaining=leaked ? 1 : 0, ExistingWindowsPreserved=preserved, OriginalFocusRestored=restored,
-            Captures=captures.ToArray(), QuarantineMode=quarantine, FailureReasonsMode=failures,
+            Captures=captures.ToArray(), QuarantineMode=quarantine, FailureReasonsMode=failures, ReferenceOptionMode=reference,
             SyntheticCollectionCalls=service.Calls, ActualApiCalls=0
         };
         var reportName=failBeforeShow ? "collection-visual-initialization-failure-cleanup.json" :
             failAfterOpen ? "collection-visual-failure-cleanup.json" : quarantine ? "collection-quarantine-visual-final.json" :
-            failures ? "collection-failure-reasons-visual-final.json" : details ? "collection-incomplete-details-visual-final.json" : "collection-visual-final.json";
+            failures ? "collection-failure-reasons-visual-final.json" : details ? "collection-incomplete-details-visual-final.json" :
+            reference ? "collection-reference-option-visual-final.json" : "collection-visual-final.json";
         File.WriteAllText(Path.Combine(root, reportName),
             JsonConvert.SerializeObject(report, Formatting.Indented));
         return report;
@@ -218,7 +244,8 @@ public static class CollectionScopedVisualValidation
             image.SetPixels(InternalEditorUtility.ReadScreenPixel(new Vector2(rect.x, rect.y), width, height));
             image.Apply();
             var path=Path.Combine(root, "collection-window-"+width+
-                (scenario==null ? "" : scenario=="reasons" ? "-failure-reasons" : scenario=="details" ? "-incomplete-details" : "-quarantine-"+scenario)+".png");
+                (scenario==null ? "" : scenario=="reasons" ? "-failure-reasons" : scenario=="details" ? "-incomplete-details" :
+                 scenario=="reference" ? "-reference-option" : "-quarantine-"+scenario)+".png");
             File.WriteAllBytes(path,image.EncodeToPNG());
             var footer=window.rootVisualElement.Q<Label>("historical-data-disclaimer");
             var scroll=window.rootVisualElement.Q<ScrollView>("collection-scroll");
@@ -235,6 +262,16 @@ public static class CollectionScopedVisualValidation
                 if (reasons.worldBound.yMin<0 || reasons.worldBound.yMax>height)
                     throw new InvalidOperationException("Failure categories were not visible.");
             }
+            else if (scenario=="reference")
+            {
+                var toggle=window.rootVisualElement.Q<Toggle>("collection-save-reference");
+                var guidance=window.rootVisualElement.Q<Label>("collection-reference-guidance");
+                var line=window.rootVisualElement.Q<Label>("collection-reference-counts");
+                if (!toggle.value || toggle.label!="패치 미확인 경기를 참고 기록으로 저장(확정 통계와 분리)" ||
+                    !guidance.text.Contains("사전 중복 제외") || !line.text.Contains("저장 2") || !line.text.Contains("reference_augments_present 3") ||
+                    toggle.worldBound.yMin<0 || toggle.worldBound.yMax>height)
+                    throw new InvalidOperationException("Reference option was not rendered.");
+            }
             else if (scenario!=null && scenario!="details")
             {
                 var expected=scenario=="saved" ? "보고서 저장됨" : scenario=="failed" ? "보고서 저장 실패" : "상한 도달로 일부 누락";
@@ -245,6 +282,9 @@ public static class CollectionScopedVisualValidation
                 CatalogLabel=catalogText,
                 QuarantineLabel=diagnostic.text, QuarantineBounds=diagnostic.worldBound.ToString(),
                 FailureReasonsLabel=reasons.text, FailureReasonsBounds=reasons.worldBound.ToString(),
+                ReferenceOption=window.rootVisualElement.Q<Toggle>("collection-save-reference").value,
+                ReferenceLine=window.rootVisualElement.Q<Label>("collection-reference-counts").text,
+                ReferenceLineBounds=window.rootVisualElement.Q<Label>("collection-reference-counts").worldBound.ToString(),
                 FooterBounds=footer.worldBound.ToString(), ScrollMaximum=scroll.verticalScroller.highValue,
                 FooterVisible=footer.worldBound.yMax<=height };
         }
@@ -255,23 +295,31 @@ public static class CollectionScopedVisualValidation
     {
         private readonly bool _quarantine;
         private readonly bool _failures;
+        private readonly bool _reference;
         internal string Scenario;
         internal int Calls;
         /// <summary>Enables only the synthetic collection mode selected for this isolated validation host.</summary>
-        internal OfflineStatus(bool quarantine=false, bool failures=false) { _quarantine=quarantine; _failures=failures; }
-        public bool ApiKeyConfigured=>_quarantine || _failures;
-        public bool SeedConfigured=>_quarantine || _failures;
+        internal OfflineStatus(bool quarantine=false, bool failures=false, bool reference=false)
+        { _quarantine=quarantine; _failures=failures; _reference=reference; }
+        public bool ApiKeyConfigured=>_quarantine || _failures || _reference;
+        public bool SeedConfigured=>_quarantine || _failures || _reference;
         /// <summary>Returns fabricated numeric failure or quarantine outcomes without reading credentials or sending requests.</summary>
         public Task<MatchCollectionSummary> CollectAsync(StaticCatalog catalog,MatchCollectionRequest request,
             IProgress<CollectionProgress> progress,CancellationToken token)
         {
-            if (!_quarantine && !_failures) throw new InvalidOperationException("Visual validation never collects.");
+            if (!_quarantine && !_failures && !_reference) throw new InvalidOperationException("Visual validation never collects.");
+            if (_reference && !request.SaveReference) throw new InvalidOperationException("Reference flag was not forwarded.");
             Calls++;
             // The summary constructor is internal; reflection supplies only fabricated numeric status to this isolated UI host.
+            // Reflection does not apply optional defaults, so the six reference arguments are always passed explicitly.
+            var noReference = new object[] {0,0,0,null,0,ReferenceLatchReason.None};
+            var arguments = _failures ? new object[] {6,5,0,0,0,6,false,1,false,0,null,0,false,false,false,1,1,1,1,1,0,0,0,0} :
+                _reference ? new object[] {5,5,1,0,0,4,false,1,false,0,null,0,false,false,false,0,0,4,0,0,0,0,0,0} :
+                new object[] {3,3,1,0,2,0,false,1,false,0,null,2,Scenario!="failed",Scenario=="failed",Scenario=="truncated",0,0,0,0,0,0,0,0,0};
+            var reference = _reference ? new object[] {2,1,0,new System.Collections.Generic.Dictionary<string,int>
+                { ["reference_augments_present"]=3 },0,ReferenceLatchReason.None} : noReference;
             var result = (MatchCollectionSummary)Activator.CreateInstance(typeof(MatchCollectionSummary),
-                BindingFlags.Instance | BindingFlags.NonPublic, null,
-                _failures ? new object[] {6,5,0,0,0,6,false,1,false,0,null,0,false,false,false,1,1,1,1,1,0,0,0,0} :
-                new object[] {3,3,1,0,2,0,false,1,false,0,null,2,Scenario!="failed",Scenario=="failed",Scenario=="truncated",0,0,0,0,0,0,0,0,0}, null);
+                BindingFlags.Instance | BindingFlags.NonPublic, null, arguments.Concat(reference).ToArray(), null);
             return Task.FromResult(result);
         }
     }

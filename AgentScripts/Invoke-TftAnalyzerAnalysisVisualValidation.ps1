@@ -2,27 +2,31 @@ param(
     [string]$UnityPath = (Join-Path $env:LOCALAPPDATA 'Unity\bin\unity.exe'),
     [switch]$ProbeFailure,
     [switch]$ProbeInitializationFailure,
-    [switch]$MinimumSamples
+    [switch]$MinimumSamples,
+    [switch]$Reference
 )
 
 $ErrorActionPreference = 'Stop'
 if ($ProbeFailure -and $ProbeInitializationFailure) { throw 'Choose one cleanup failure probe per invocation.' }
 if ($MinimumSamples -and ($ProbeFailure -or $ProbeInitializationFailure)) { throw 'Choose minimum-sample capture or one cleanup probe.' }
+if ($Reference -and ($MinimumSamples -or $ProbeFailure -or $ProbeInitializationFailure)) { throw 'Choose reference captures or another validation mode.' }
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $outputRoot = Join-Path $projectRoot 'Library\TftAnalyzerValidation'
 New-Item -ItemType Directory -Path $outputRoot -Force | Out-Null
 $entry = if ($ProbeInitializationFailure) { 'AnalysisScopedVisualValidation.RunInitializationFailureProbe' }
     elseif ($ProbeFailure) { 'AnalysisScopedVisualValidation.RunFailureProbe' }
-    elseif ($MinimumSamples) { 'AnalysisScopedVisualValidation.RunMinimumSamples' } else { 'AnalysisScopedVisualValidation.Run' }
+    elseif ($MinimumSamples) { 'AnalysisScopedVisualValidation.RunMinimumSamples' }
+    elseif ($Reference) { 'AnalysisScopedVisualValidation.RunReference' } else { 'AnalysisScopedVisualValidation.Run' }
 $resultFileName = if ($ProbeInitializationFailure) { 'analysis-visual-initialization-failure-command.json' }
     elseif ($ProbeFailure) { 'analysis-visual-failure-command.json' }
-    elseif ($MinimumSamples) { 'analysis-minimum-visual-command.json' } else { 'analysis-visual-command.json' }
+    elseif ($MinimumSamples) { 'analysis-minimum-visual-command.json' }
+    elseif ($Reference) { 'analysis-reference-visual-command.json' } else { 'analysis-visual-command.json' }
 $resultPath = Join-Path $outputRoot $resultFileName
 $cleanupPath = Join-Path $outputRoot 'analysis-visual-fallback-cleanup.json'
 $validationFailure = $null
 
 try {
-    & $UnityPath command script run --project-path $projectRoot --file 'AgentScripts/TftAnalyzerAnalysisVisualValidation.cs' --entry $entry --timeout 15 --format json |
+    & $UnityPath command script run --project-path $projectRoot --file 'AgentScripts/TftAnalyzerAnalysisVisualValidation.cs' --entry $entry --timeout $(if ($Reference) { 30 } else { 15 }) --format json |
         Set-Content -LiteralPath $resultPath
     $commandExit = $LASTEXITCODE
     $report = if ($commandExit -eq 0) { Get-Content -LiteralPath $resultPath -Raw | ConvertFrom-Json }
