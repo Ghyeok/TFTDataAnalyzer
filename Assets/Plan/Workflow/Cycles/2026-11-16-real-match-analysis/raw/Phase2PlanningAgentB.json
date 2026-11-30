@@ -1,0 +1,72 @@
+{
+  "taskId": "2026-11-16-ki003-phase2-planning",
+  "inputDigest": "c49fdbea20c043831c095e73ea191c04cc38262743d68762cd402b8e2b61bc52",
+  "verdict": "revise",
+  "findings": [
+    {
+      "severity": "P1",
+      "reference": "phase2-planning-draft.md §5-1·§5-5 vs §6 '개인 연구용 Editor 한정'; Core/TFTAnalyzer.Core.asmdef; Editor/RiotApi/MatchAnonymizer.cs:167,215,266",
+      "impact": "초안은 참고 판독기와 참고 집계를 Core에 두고 StrictReader·BoundedInput을 재사용한다고 했다. 그러나 두 타입과 StrictSyntaxReader는 TFTAnalyzer.Editor 어셈블리에 있는 MatchAnonymizer의 internal 중첩 클래스다. Core는 Editor를 참조하지 않으므로 Core에서는 재사용할 수 없다. 또 Core asmdef에는 includePlatforms가 없어 Player 빌드에 포함된다. 따라서 §6의 'Editor 어셈블리에만 둔다'와 '제외: Player 빌드 노출'과도 모순된다. 그리고 어휘 검사는 StrictReader가 아니라 StrictSyntaxReader가 맡고, 스칼라 타입 검사는 private StrictScalarConverter가 맡는다. 두 클래스 이름만 적은 재사용 범위로는 기존과 같은 엄격성을 보장할 수 없다.",
+      "action": "판독기·기록 타입·집계를 Editor 전용 위치로 옮긴다. 권장은 includePlatforms가 Editor뿐이고 TFTAnalyzer.Editor만 참조하는 별도 asmdef이고, 아니면 TFTAnalyzer.Editor 안의 별도 네임스페이스다. 재사용 대상은 BoundedInput(8MiB)·StrictSyntaxReader·StrictReader(MaxDepth 32, DateParseHandling.None)·NumericVersion/Release로 명시한다. 접근 방식(같은 어셈블리의 internal 또는 InternalsVisibleTo)과 정수·문자열 토큰 엄격 규칙도 정한다. §6 대응표의 Core 언급을 고친다.",
+      "inScope": true
+    },
+    {
+      "severity": "P1",
+      "reference": "§5-4 수집 연결, §6 '정상 경로 코드는 바꾸지 않는다'; MatchCollectionService.cs:129-185; MatchAnonymizer.Incomplete.cs:19-63(CapturedInput Dispose 시 소거)",
+      "impact": "CollectOne은 응답 스트림을 ReadWithIncomplete에 넘긴다. 이 메서드는 스트림을 한 번 소비하고, 캡처 버퍼를 반환 전에 0으로 지운다. 그래서 CollectOne에서 '주입된 참고 저장 대리자'를 부를 시점에는 판독할 원문 바이트가 없다. 결국 MatchAnonymizer.ReadWithIncomplete와 결과 타입을 고치거나 CollectOne에서 이중 캡처를 해야 한다. 어느 쪽이든 'MatchAnonymizer와 독립', '정상 경로 코드 불변'과 충돌한다. 비회귀 경계도 정의되지 않는다. 또 기존 catch-all이 불완전 추출 예외를 삼키므로, 같은 try에 넣으면 참고 판독이 함께 건너뛰어진다.",
+      "action": "연결 지점을 하나로 정해 문서화한다. 권장은 ReadWithIncomplete가 받는 선택적 참고 판독 콜백이다. 이 콜백은 정상 미수락이고 capture.Complete() 성공 후 dispose 전에만 실행하고, 불완전 추출과 분리된 try에서 돌린다. 플래그는 anonymizer 호출 인자로 내려보내 플래그 꺼짐이면 판독기를 생성하거나 실행하지 않는다. 다음을 계약으로 정한다. (a) 참고 저장과 불완전 저장의 실행 순서. (b) 참고 저장소 예외가 실행을 멈추지 않고 Failed·Filtered 합계에 섞이지 않는 별도 카운터. (c) 손상이나 키 누락이면 실행의 남은 시도를 생략하는 래치. (d) ObservationStore와 같은 취소 의미(내구 커밋 후 취소는 저장으로 집계). (e) MatchCollectionSummary 생성자 변경에 따른 기존 테스트 영향. TODO 3에 플래그 꺼짐 증거를 추가한다: NormalResult/Failure/IncompleteCandidate 동일, Summary 필드 동일, reference/ 디렉터리 미생성(파일 트리 해시 불변). 켜짐이면 실제 경기가 불완전 저장소(128)도 채우므로 IncompleteFull이 늘어나는 점을 UI·문서에 명시한다.",
+      "inScope": true
+    },
+    {
+      "severity": "P2",
+      "reference": "§5-3 참고 저장소; ObservationStore.cs:32-175(append+길이 복구+미종결 꼬리 절단); AnalyzerStorePaths.cs:62-84; IncompleteMatchStore.cs",
+      "impact": "(1) 'NDJSON 쓰기는 원자적'이라는 문구가 모호하다. 전체 재작성(tmp+move)인지, 기존과 같은 append+실패 시 SetLength+미종결 꼬리 복구인지 정해지지 않았다. 또 '손상된 행이면 전체 실패'와 충돌 후 꼬리 처리가 충돌한다. 꼬리를 손상으로 보면 '모두 삭제'만 남는다. (2) 키 수명주기가 비어 있다. 잠금 하 생성, tmp+move 원자 생성, 정확히 32바이트 형식, '키 있음·기록 없음' 상태, 키 누락 시 읽기·분석 허용 여부가 없다. (3) 모두 삭제 순서가 없다. 키를 먼저 지우고 기록 삭제가 실패하면 영구 fail-closed가 된다. 손상·키 누락 상태에서 삭제가 가능한지도 없다. (4) 잠금 의미가 없다. 수집 중 분석 읽기·삭제와 다중 Editor 경합을 어떻게 처리할지 정해지지 않았다. (5) 초안 상한(기물 15·아이템 3·ID 96자)이면 최악 기록이 약 50KB로 32KiB를 넘는다. 그 처리 사유가 정의되지 않았다. (6) append마다 최대 64MiB를 다시 읽는 비용. (7) 루트가 Library 경로로 고정됐다. AnalyzerStorePaths의 rootOverride와 EnsureSafe 범위에 포함되지 않는다.",
+      "action": "다음을 계약으로 정한다. ObservationStore 패턴(FileShare.None 잠금 파일, append 후 Flush(true), 실패 시 원래 길이로 절단, 마지막 미종결 꼬리 1개만 절단, 완결된 손상 행은 fail-closed)을 따른다. 키는 첫 저장 때 잠금 하에서 tmp→move로 만들고 정확히 32바이트만 허용한다. 기록이 있고 키가 없거나 형식이 틀리면 저장·중복 판정 모두 거부하고, 분석 읽기 허용 여부를 명시한다. 모두 삭제는 기록 → 키 → 잠금 순서로 하고, 손상·키 누락 상태에서도 동작해야 한다. 수집 중에는 삭제 버튼을 비활성화하고, 잠금 경합은 Failed로 집계한다. 기록 크기 초과는 'reference_record_too_large' 거부로 분류한다. 경로는 _paths.RootDirectory/reference에서 유도하고 각 파일에 RejectReparsePoints를 적용한다. TODO 2 테스트에 꼬리 복구, 완결 행 손상, 키 32바이트 외 길이, 손상 상태 모두 삭제, 잠금 경합, 32KiB 경계를 넣는다.",
+      "inScope": true
+    },
+    {
+      "severity": "P2",
+      "reference": "§5-1 판독 조건; phase1-results(필드 존재 목록에 game_datetime 없음); RiotMatchDtos.cs:53; MatchAnonymizer.cs:86,99,107-110",
+      "impact": "playedDayUtc의 출처 필드를 지정하지 않았다. 정상 경로는 info.game_datetime(Required.Always, long, ≥0, Unix ms)을 FromUnixTimeMilliseconds로 읽는다. 하지만 1단계 형태 진단은 game_datetime을 측정하지 않았다. 실제 응답에 이 필드가 있다는 것은 코드 순서에서 나온 추론일 뿐이다. 또 기물 ≤15·아이템 ≤3·시너지 ≤40·ID 정규식·'성급 정수 범위'는 실데이터 측정 근거가 없다. 정상·불완전 경로는 64/64/16을 쓴다. 한 조건만 위반해도 경기 전체를 거부하므로 실데이터가 100% 거부될 위험이 있다(fail-closed가 실데이터를 통과시키는지 미확인). 여러 조건을 동시에 위반할 때 어떤 거부 사유를 쓸지도 정해지지 않아 TODO 1의 사유별 테스트가 비결정적이다. augments가 null이나 []일 때와 일부 참가자에게만 있을 때의 처리도 명시되지 않았다.",
+      "action": "필드를 'info.game_datetime: JSON 정수, Unix ms, 0 초과·상한(예: 2100-01-01) 이하, UTC 날짜로만 절단, 없거나 형식 오류면 reference_date_invalid'로 명시한다. 개수 상한은 정상 경로와 같이 64/64/16으로 맞추거나 1단계 집계 최댓값과 근거를 기록한다. 성급(1..N)·tier_current(0..N)의 범위를 수치로 정한다. 거부 사유 열거형과 평가 순서를 고정한다(예: 크기·구문 → match_id → 큐 → augments 키 존재(값 무관) → 릴리스 추출 가능 → data_version → 세트 → 참가자·순위 → 개수 → ID 패턴 → 날짜). 실데이터 통과는 사용자 수집 후 사유별 카운터로만 확인 가능한 미검증 항목으로 표시한다.",
+      "inScope": true
+    },
+    {
+      "severity": "P2",
+      "reference": "§3 저장 상한 2,000경기 근거, §5-5 통계 주석; MatchCollectionService.cs(MaximumIdPages=10, 실행마다 start=0부터 재조회, 사전 중복 판정 없음)",
+      "impact": "수집은 seed PUUID의 경기 이력만 훑는다. 실행당 ID 페이지가 10개이고 매번 최신 ID부터 다시 요청하므로, 반복 실행은 주로 중복을 받고 실행 예산(Requested)과 속도 제한을 소모한다. 그래서 '몇 회 수집으로 2,000경기'는 seed 수와 세트 18 이력 깊이에 달려 있고 근거가 없다(최소 표본 도달 가능성 미검증). 또 모든 경기에 seed 플레이어 보드가 있어 보드 중 1/8 이상이 같은 플레이어 선호로 편향된다. 초안의 주석은 로비 내 상관만 다룬다.",
+      "action": "§3의 근거를 'seed 수 × seed별 세트 18 경기 수'에 대한 의존으로 다시 쓰고, 단일 seed일 때의 현실적 상한을 미검증으로 표기한다. 고정 경고에 'seed 플레이어 보드 편향(경기마다 포함)'을 추가한다. 실행 결과에 참고 중복 수를 따로 보여 반복 수집의 효용을 사용자가 볼 수 있게 한다. 표본이 하한에 못 미쳐도 오해가 없게 '하한 미달 항목 수/전체 항목 수'를 표시한다.",
+      "inScope": true
+    },
+    {
+      "severity": "P2",
+      "reference": "§5-5 참고 집계·정책, §6 'MetricPolicy 하한 100'; MetricPolicy.cs:61-115; AnalysisService.cs:34-41",
+      "impact": "MetricPolicy.Evaluate는 MetricScope(카탈로그 정체성·지역·티어)와 StaticCatalog 정체성 검사를 먼저 하므로 참고 기록에는 쓸 수 없다. 별도 평가기가 필요하지만 그 규칙이 정의되지 않았다. '유효 최소 표본'의 출처(분석 탭 사용자 입력값과 하한의 max)와 하한 미달 시 숨길 항목도 정의되지 않았다. 정상 정책은 평균을 유지하고 비율만 숨기는데 TODO 4는 '숨긴다'고만 했다. 또 같은 보드의 같은 기물 중복이나 같은 아이템 여러 개를 1로 볼지, 시너지 tier가 tier_current인지와 tier 0을 저장할지가 비어 있다. 의미 미검증 data_version 값이 (세트, 큐) 표에서 섞이는데, 이는 상위 계약('data_version other를 무조건 수용하지 않는다')과도 긴장한다. 이름 바인딩에는 카탈로그 세트와 기록 세트가 같아야 한다는 조건이 없다.",
+      "action": "참고 전용 평가기를 정의한다. 하한은 MetricPolicy.MinimumSampleFloor를 쓰고, 유효값은 max(하한, 분석 탭 입력값)로 한다. 하한 미달이면 Top4·1위 비율과 Wilson은 숨기고 개수·평균 순위는 보인다(정상 정책과 동일). Wilson z는 기존 상수를 재사용한다. 계수 규칙은 '보드 단위 존재 여부(중복 1회)'로 명시하고, 아이템 사본별 계수는 하지 않는다. 시너지는 tier_current ≥ 1로 하고 기록에는 원문 tier_current를 저장한다. 집계 키를 (세트, 큐, dataVersion)으로 하거나 판독기를 관측값 '6' 허용목록으로 제한한다. 이름 바인딩은 카탈로그 SetNumber == 기록 set일 때만 한다. 기준선 4.5와 손계산 고정 데이터(중복 기물·중복 아이템·tier 0 시너지 포함)를 TODO 4에 넣는다.",
+      "inScope": true
+    },
+    {
+      "severity": "P2",
+      "reference": "§5-8 분리 보장 테스트, TODO 6; Tests/EditMode/Diagnostics/MatchShapeStoreInvarianceTests.cs:198-270(IL 토큰 검사 선례)",
+      "impact": "'리플렉션으로 참조하지 않음을 검사'를 멤버 시그니처 수준으로 구현하면 메서드 본문 안의 참조(지역 변수, new, 정적 호출)를 놓친다. async 상태 기계·람다 클로저 같은 컴파일러 생성 중첩 타입도 놓친다. 이 경우 GREEN이어도 분리를 증명하지 못한다.",
+      "action": "검사 방식을 IL 토큰 스캔(GetMethodBody().GetILAsByteArray() + Module.ResolveMember)과 필드·속성·시그니처 검사로 명시한다. 대상은 GetNestedTypes(모든 바인딩)와 컴파일러 생성 타입까지 재귀로 포함한다. 참고 타입 집합은 네임스페이스나 어셈블리로 열거해 누락을 막는다. 가능하면 별도 Editor asmdef로 '정상 → 참고' 방향을 컴파일 단계에서 차단하고, 역방향(참고 → ObservationStore·AggregateStore·AnalysisCsvExporter·AggregateBuilder)은 IL 스캔으로 검사한다. asmdef includePlatforms가 Editor뿐인지 확인하는 테스트도 추가한다.",
+      "inScope": true
+    },
+    {
+      "severity": "P2",
+      "reference": "§7 TODO 완료 조건 1·4·5·7, §5-7 UI, §5-9 문서; AgentScripts/Invoke-TftAnalyzerAnalysisVisualValidation.ps1, TftAnalyzerAnalysisVisualValidation.cs(SyntheticAnalysis 주입)",
+      "impact": "'VM 테스트가 있다', '종류별 규칙과 이름 바인딩이 맞다', '실제 형태 합성 응답을 받는다'는 판정 기준이 없어 객관적으로 검증할 수 없다. 분석 검증 도구는 합성 AnalysisViewModel을 주입하므로, 참고 영역은 합성 참고 소스 주입과 캡처 상태를 추가하지 않으면 캡처되지 않는다. 확인 대화상자가 모달 DisplayDialog이면 자동 검증을 막고, 실제 Library 참고 저장소를 열 위험도 있다. 수집 탭 체크박스의 화면 검증, 문서(9번)·Notion의 완료 조건, 접힌 상태에서 지연 로드(창 열 때 64MiB를 동기로 읽지 않음)도 빠졌다.",
+      "action": "TODO마다 판정 가능한 단언을 쓴다. TODO 1: 합성 응답의 출처 서명이 aaa_..._?.?.?.?·data_version '6'·augments 키 없음과 같고, 저장 JSON 키 집합이 허용목록과 정확히 일치. TODO 4: 고정 데이터의 기대값 표. TODO 5 VM: 기본 접힘, 경고 6개 문구 존재, 하한 미달 시 비율 null, 수집 중 삭제 비활성, 확인 거절 시 삭제 0회. 검증 도구는 합성 참고 소스 주입(NoReferenceStore=true)과 캡처 상태(접힘, 펼침+표, 하한 미달, 빈 저장소, 손상·키 누락 오류) 940/500px로 확장한다. 확인 대화는 주입 가능한 확인자로 만든다. 수집 탭 체크박스는 기존 수집 검증 도구로 캡처한다. TODO 7에는 기준 커밋의 EditMode 통과 수 대비 결과와 RIOT 환경 변수 제거 증거를 넣는다. 문서·Notion 갱신 완료 조건을 별도 TODO로 둔다.",
+      "inScope": true
+    }
+  ],
+  "unverified": [
+    "실제 응답에 info.game_datetime이 정수 Unix ms로 있는지: 1단계 형태 진단이 측정하지 않았고, DTO Required.Always 순서에서 나온 간접 추론뿐이다",
+    "실제 응답이 정상 경로에서 missing_match_augments로 먼저 실패하는지: code-contract-facts의 코드 순서 추론이며 1단계 실행에서 사유 코드를 관측한 기록은 없다",
+    "실제 보드의 기물·아이템·시너지 최대 개수와 정적 ID 문자 집합(^[A-Za-z0-9_]{1,96}$ 통과 여부)",
+    "seed별 세트 18 경기 이력 깊이와 2,000경기 도달 가능성",
+    "InternalsVisibleTo나 별도 asmdef 구성이 Unity에서 컴파일되는지(Unity·테스트 미실행)",
+    "data_version '6'의 의미, 그리고 그 아래 필드 의미(예: game_datetime 단위)가 data_version '2'와 같은지",
+    "참고 저장소 append마다 전체를 다시 읽는 비용의 실제 체감 성능"
+  ]
+}

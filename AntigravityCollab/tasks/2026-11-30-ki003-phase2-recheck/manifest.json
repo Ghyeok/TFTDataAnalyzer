@@ -1,0 +1,18 @@
+{
+  "taskId": "2026-11-30-ki003-phase2-recheck",
+  "files": [
+    {
+      "copy": "inputs/integration-review.md",
+      "sha256": "ac4a945e61773ed5c8495790ddb8781426c577f859a7dfa5c6b72ddd7a2d1e73"
+    },
+    {
+      "copy": "inputs/revised-phase2-plan.md",
+      "sha256": "1b5a67f9967f47704e9c9276ad066edd83cc30158181a17497eedd1207c578f6"
+    },
+    {
+      "copy": "inputs/previous-review-a.json",
+      "sha256": "5577c9e1a54745d8542c838f7838ec6b87a6b2a37f81d0d774d5b33a916731ac"
+    }
+  ],
+  "inputDigest": "906c2e057e50a5cd3445396ee2769f9ec409b0e7878970906d83d78a63b1e801"
+}

@@ -153,6 +153,9 @@ with tempfile.TemporaryDirectory(prefix="tft-agy-review-") as folder:
         report["usage"] = result.get("usage")
         report["responseSeconds"] = result.get("duration_seconds")
         if result.get("status") != "SUCCESS":
+            # Keep a short, non-secret diagnostic of the terminal result (inputs are planning text only).
+            report["resultKeys"] = sorted(result.keys())
+            report["resultError"] = str(result.get("error") or result.get("response") or "")[:300]
             raise ValueError("AgentDidNotReturnSuccess")
         payload = result.get("structured_output")
         if payload is None:
@@ -169,7 +172,9 @@ with tempfile.TemporaryDirectory(prefix="tft-agy-review-") as folder:
         if not proc.stdin.closed:
             proc.stdin.close()
         try:
-            proc.wait(timeout=4)
+            # The CLI can take several seconds to exit after a successful result (2026-11-16: 4s was too short).
+            # Failures (e.g. a tool attempt) keep the original short wait before the owned process is killed.
+            proc.wait(timeout=20 if report["protocolSucceeded"] else 4)
         except subprocess.TimeoutExpired:
             subprocess.run(["taskkill.exe", "/PID", str(proc.pid), "/T", "/F"], capture_output=True, timeout=10)
             proc.wait(timeout=3)

@@ -1,5 +1,37 @@
 # 실제 경기 분석 지원 체크포인트
 
+2026-11-30 2단계 기획 완료, 사용자 승인 대기(현재 위치): 승인 대상은 [Phase2ImplementationPlan.md](refined/Phase2ImplementationPlan.md) 4판이다.
+
+- 재검토 결과
+  - A: 2판 pass를 2회 재현했다. 다만 추론 토큰 0·약 7초라 검토 깊이는 미확인이다. 3·4판 재확인은 생략했다(이유는 통합 검토).
+  - B: 2판 revise(P1 1·P2 5·P3 4) → 3판 revise(P2 1·P3 3) → 4판 **pass**. 같은 서브에이전트를 SendMessage로 재사용했다. 누적 토큰 207,638.
+- 4판의 주요 변경
+  - 판독 결과를 반환 경로 5곳 모두에 넣는다.
+  - 쓰기 실패 시 세션을 오염시키고 래치한다(`io_failed`).
+  - 잠금은 작업 동안만 잡고, 게이트는 호출자가 한 번만 잡는다.
+  - `region`·`tierBucket`을 기록과 선택 키에 넣는다.
+  - CSV 입력 타입을 IL 금지 목록에 넣는다.
+- `AgentScripts/Invoke-AntigravityPlanningReview.py`: 로컬 검토에서 실패 경로의 대기도 20초가 되는 문제를 찾아, 성공 시 20초·실패 시 기존 4초로 고쳤다. 구문 파싱과 dry-run은 통과했다.
+- 승인 범위: 기획까지. 2단계 구현과 실제 Riot API 호출은 미승인이다. 제품 코드 변경 없음, 실제 API 호출 없음.
+- 재개 시 첫 행동: 사용자에게 4판 승인 여부를 확인한다. 승인되면 개발 단계로 전환하고, 최신 main에서 짧은 경로의 격리 작업트리를 만들어 TODO 1~8을 TDD로 구현한다(TODO 9 문서·Notion은 병합 후).
+
+2026-11-30 2단계 기획 통합·재검토: 사용자가 "워크플로우에 따라 남은 기획을 확인하고 끝까지 진행해줘"라고 지시했다. 기준 main `63403da`.
+
+- 1차 검토: 기획 A(Antigravity) revise(P2 2·P3 2), 기획 B(Claude `opus`·high) revise(P1 2·P2 6·미확인 7). 원문은 [raw/Phase2PlanningAgentA.md](raw/Phase2PlanningAgentA.md), [raw/Phase2PlanningAgentB.md](raw/Phase2PlanningAgentB.md)다.
+- Master가 B의 P1 두 건과 주요 사실을 기준 코드로 확인하고 [Phase2PlanningReview.md](refined/Phase2PlanningReview.md)로 통합했다. 충돌 결정은 다음과 같다.
+  - 하한 미달 시 평균도 숨긴다(A안).
+  - 위치는 `TFTAnalyzer.Editor` 안의 별도 네임스페이스로 하고, 양방향 IL 검사로 분리를 보장한다.
+  - `data_version`은 허용목록 {"6"}로 받고 집계 키에 넣는다.
+  - `game_datetime`이 없으면 날짜 없이 수락한다.
+- 수정안 2판: [Phase2ImplementationPlan.md](refined/Phase2ImplementationPlan.md).
+- 재검토: A는 새 동결 입력 `AntigravityCollab/tasks/2026-11-30-ki003-phase2-recheck/`(3개, inputDigest `906c2e05…`, dry-run 37,581바이트)로 요청했다. B는 이전 서브에이전트가 지난 세션과 함께 종료돼(ListAgents로 확인) 같은 역할·모델·금지 조건으로 새로 만들었다.
+- 승인 범위: 기획 진행까지. 2단계 구현, 실제 Riot API 호출은 미승인이다.
+- 작업 트리: 사용자 변경 `Assets/DefaultVolumeProfile.asset`(건드리지 않음), `start-claude.bat`(사용자 파일로 보고 건드리지 않음), 기획 기록, `AgentScripts/Invoke-AntigravityPlanningReview.py` 수정(종료 대기 4→20초, 실패 요약 기록), `AgentScripts/__pycache__/`(커밋 제외).
+- 제품 코드 변경 없음, 실제 API 호출 없음.
+- 재개 시 첫 행동: A의 `outputs/review.json`·`runtime.json`과 B 결과를 raw에 기록하고, 통합 검토의 재검토 결과를 갱신한다.
+
+2026-11-16 2단계 기획 시작: 사용자가 "KI-003 2단계로"를 지시하고, 이어서 "이번 작업에 한해서는 필요한 권한을 모두 수락할게. 묻지 말고 작업을 끝까지 진행해줘"라고 했다. 1단계에서 보류한 사용자 결정 2~4번(C/D, 증강 지표 차단 상태의 가치, 표본 규모)은 Master가 권장안으로 정해 기록한다. 기준 main `63403da`. 읽기 전용 코드 계약 조사(Claude Explore 서브에이전트)로 실제 응답이 정상 경로에서 증강 존재 검사에 가장 먼저 걸린다는 점, 불완전 기록이 미지 ID 값을 버린다는 점, 기물·아이템 단위 집계가 없다는 점을 확인했다. 초안 [Phase2PlanningDraft.md](refined/Phase2PlanningDraft.md)는 C의 최소 범위(C-1: 별도 참고 저장소·기물/시너지/아이템 단위 포함 보드 통계·CSV 없음)를 권장한다. 동결 입력 `AntigravityCollab/tasks/2026-11-16-ki003-phase2-planning/`(5개, inputDigest `c49fdbea…`, dry-run 프롬프트 32,557바이트)으로 기획 A(Antigravity)와 기획 B(Claude 서브에이전트 `opus`·high)에 독립 검토를 요청했다. 제품 코드 변경 없음, 실제 API 호출 없음.
+
 2026-11-16 1단계 실제 실행 완료(현재 위치, TODO 9): 사용자가 API 키 재설정을 알렸다. 처음 확인 때 Unity 프로세스의 키가 사용자 환경 변수의 새 키와 달라(해시 비교, 값 미출력) 실행을 멈추고 Unity·Hub 재시작을 요청했고, 재시작 후 일치를 확인했다. 실행 직전(19:27:25 KST) 파일 트리 해시는 `Library/TftAnalyzerStore` 4개 `1143366a…`, `Library/TftAnalyzerCache` 26개 `a61eb53c…`, `Assets/TFTAnalyzer/Data/Generated` 1,385개 `bdf725ad…`이고, 실행 후에도 셋 다 같았다. 사용자가 메뉴로 1회 실행했다(작업트리는 PR #40 브랜치 `72463ae`, 진단 코드는 PR #38 병합 `965077d`와 같다). 보고서 [raw/match-shape-report-20261116T102829Z-20b8e538.json](raw/match-shape-report-20261116T102829Z-20b8e538.json): `completed`, 중단 없음, 물리 전송 목록 1·상세 20(총 21 ≤ 21), 읽지 못한 상세 0, 실행 소모. 실행 중 추가된 Editor.log(276자)와 보고서에서 키·seed·경기 ID·지역명·API 주소는 0건이었다.
 
 - 경기 20건: 대상 큐 1100 19건, 큐 1090 1건. 세트 번호 18은 20/20 일치.
@@ -9,7 +41,7 @@
 - 카탈로그(세트 18, 릴리스 16.18)에 없는 ID: 대상 큐 기물 209회(19경기), 아이템 2회(2경기), 시너지·증강 0. 큐 1090 기물 12회(1경기).
 - 조합 다양성(대상 큐, 단일 seed의 상관 표본이라 하한 참고용): 보드 152, 고유 조합 137, 1회 조합 130.
 - **결과 분류 `c_or_d`, 사유 `release_unextractable`**(대상 표본 19 ≥ 기준 10, 미관측 형태 95% 상한 0.1579). 정상 경로의 릴리스 판정이 현재 `game_version` 형태에서 불가능하다는 뜻이며, 원인 확정이나 저장 성공을 뜻하지 않는다.
-- 다음: 이 결과를 근거로 2단계(정상 경로 확장 C 또는 별도 참고 분석 D)를 기획 A/B 검토 절차로 따로 기획한다. 추가 실제 요청은 하지 않는다(1단계 실행 소모 완료).
+- 다음: 이 결과를 근거로 2단계(별도 참고 분석 C 또는 보류 D, 정상 경로 확장 B는 형태 근거 없음)를 기획 A/B 검토 절차로 따로 기획한다. 추가 실제 요청은 하지 않는다(1단계 실행 소모 완료). (2026-11-16 정정: 처음에는 "정상 경로 확장 C 또는 별도 참고 분석 D"로 잘못 표기했다. 선택지 정의는 B=정상 경로 확장, C=별도 참고 분석, D=보류다.)
 
 2026-11-16 1단계 병합: PR #38의 CodeRabbit 1차 검수(`79d88c9`)가 Minor 2건(벽시계 기반 요청 간격, 링크된 저장소 루트)을 냈고 `a6ad2b3`에서 반영했다(단조 `Stopwatch` 간격, 저장소 루트·상위 경로의 reparse point 거부). 구현 세션 기록은 Diagnostics 105/105, 회귀 161/161이다. 최신 head 재요청은 한 번 사용량 제한으로 처리되지 않았고, 다시 요청해 79d88c9..a6ad2b3 검수에서 새 지적 0건, 두 스레드 해결, CodeRabbit 체크 SUCCESS를 확인했다. 검수 head와 일치할 때만 병합하도록 지정해 main `965077d`에 병합했다. 병합 확인 중 테스트는 재실행하지 않았다. Notion [12. 실제 경기 형태의 비식별 진단 도구](https://app.notion.com/p/41a55d93ee23817e8fc2d1d040968850)를 작성했다. 다음은 TODO 9: 사용자가 API 키 재설정을 알리면 진단을 한 번 실행하고 분류·저장소 파일 트리 해시를 확인한다.
 
