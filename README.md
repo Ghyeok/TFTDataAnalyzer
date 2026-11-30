@@ -200,13 +200,13 @@ Unity의 **`Window > General > Test Runner`**에서 EditMode 테스트를 실행
 
 ## 코드 리뷰
 
-2026-11-16부터 CodeRabbit 사용량을 아끼기 위해 아래 순서로 검수합니다. 판단 기준은 [AGENTS.md의 PR 검수 대기](AGENTS.md#pr-검수-대기)를 따릅니다.
+2026-11-30부터 코드 리뷰 병목을 줄이기 위해 CodeRabbit을 검수 경로에서 빼고 Claude Code의 내부 코드 리뷰로 대체했습니다. 판단 기준은 [AGENTS.md의 PR 검수 대기](AGENTS.md#pr-검수-대기)를 따릅니다.
 
-1. PR 생성 전에 로컬에서 Claude Code로 변경 diff를 검토하고, 지적은 실제 코드에 대조해 반영합니다.
-2. CodeRabbit은 자동 검수를 끄고([`.coderabbit.yaml`](.coderabbit.yaml)), 데이터 손상·비밀값·개인정보, 공통 파서·저장소·분석 계약, 보안·설정·배포 동작 변경처럼 중요한 PR에만 PR 댓글 `@coderabbitai review`로 수동 요청합니다.
+1. 기능·데이터·설정 변경이 있는 PR은 병합 전에 최신 head를 대상으로 Claude Code `/code-review`를 실행합니다. 데이터 손상·비밀값·개인정보, 공통 파서·저장소·분석 계약, 보안·설정·배포 동작 변경처럼 중요한 PR은 effort `high`로 실행합니다.
+2. 지적은 실제 코드에 대조해 반영하고, 바뀐 head에 다시 리뷰해 새 정확성 지적이 없을 때 병합합니다. 문서·주석만의 변경은 내용·링크·형식과 동작 불변을 직접 확인합니다.
 
 - 변경 작업은 별도 브랜치에서 진행하고 `main`을 대상으로 PR을 생성합니다.
-- CodeRabbit 수동 검수의 실제 실행 여부는 서비스 조건과 사용량 제한에 따라 달라집니다.
+- CodeRabbit 자동 검수는 꺼져 있고([`.coderabbit.yaml`](.coderabbit.yaml)), 수동 요청도 하지 않습니다. 2026-11-16~11-30의 CodeRabbit 수동 검수 기록은 이력으로 남아 있습니다.
 - 리뷰 지적은 코드와 실제 테스트 결과로 확인한 뒤 반영합니다. AI 리뷰가 Unity 컴파일이나 EditMode 테스트를 대체하지 않습니다.
 - `main`에 직접 push하는 작업은 PR 리뷰를 거치지 않습니다.
 
