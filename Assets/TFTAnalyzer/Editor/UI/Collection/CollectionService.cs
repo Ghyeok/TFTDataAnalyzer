@@ -61,7 +61,12 @@ namespace TFTAnalyzer.Editor.UI.Collection
             ReferenceWriteSession session = null;
             try
             {
-                if (request != null && request.SaveReference) session = await Task.Run(() => _reference.OpenSession());
+                if (request != null && request.SaveReference)
+                {
+                    // A cancelled open leaves no session; the collection run below then reports the cancellation.
+                    try { session = await Task.Run(() => _reference.OpenSession(token)); }
+                    catch (OperationCanceledException) when (token.IsCancellationRequested) { session = null; }
+                }
                 return await new MatchCollectionService(catalog, _store, _client, _seeds, null,
                     (result, identity, cancellation) => incomplete.Save(result, index, identity, cancellation),
                     () => new ReferenceMatchReader(), session == null ? null :

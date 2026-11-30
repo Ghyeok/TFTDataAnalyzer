@@ -248,12 +248,15 @@ namespace TFTAnalyzer.Tests.Reference
 
         [TestCase("Unavailable", "다른 Editor")]
         [TestCase("Failed", "삭제하지 못했습니다")]
+        [TestCase("DeletedWithCleanupFailure", "기록은 지웠지만 일부 정리에 실패했습니다")]
         public async Task DeleteFailuresAreReported(string result, string phrase)
         {
             _source.DeleteResult = (ReferenceDeleteResult)Enum.Parse(typeof(ReferenceDeleteResult), result);
             await ExpandAsync();
             await _vm.DeleteAllAsync(text => true);
             Assert.That(_vm.DeleteStatusText, Does.Contain(phrase));
+            Assert.That(_source.Reads, Is.EqualTo(2),
+                "The section re-reads after any completed attempt so the screen matches the store.");
         }
     }
 }

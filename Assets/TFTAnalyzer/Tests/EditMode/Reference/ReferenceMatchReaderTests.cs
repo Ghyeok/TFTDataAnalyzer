@@ -158,6 +158,25 @@ namespace TFTAnalyzer.Tests.Reference
         }
 
         [Test]
+        public void GameVersionOf256CharactersIsAcceptedAnd257Rejected()
+        {
+            var json = Fixture();
+            json["info"]["game_version"] = "Rel " + new string('a', 252);
+            Assert.That(((string)json["info"]["game_version"]).Length, Is.EqualTo(256));
+            Assert.That(Read(json).IsAccepted, Is.True, Read(json).ReasonCode);
+            json["info"]["game_version"] = "Rel " + new string('a', 253);
+            Assert.That(Read(json).ReasonCode, Is.EqualTo("reference_game_version_invalid"));
+        }
+
+        [Test]
+        public void ReaderCannotBeConstructedOutsideTheEditorAssembly()
+        {
+            Assert.That(typeof(ReferenceMatchReader).GetConstructors(), Is.Empty, "No public constructor.");
+            Assert.That(typeof(ReferenceMatchReader).GetConstructors(System.Reflection.BindingFlags.Instance |
+                System.Reflection.BindingFlags.NonPublic).Single().IsAssembly, Is.True);
+        }
+
+        [Test]
         public void BlankRequestedIdIsAnIdentityMismatch()
         {
             var json = Fixture();

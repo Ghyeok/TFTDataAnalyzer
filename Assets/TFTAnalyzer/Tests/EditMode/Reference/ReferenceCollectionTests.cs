@@ -13,6 +13,8 @@ using TFTAnalyzer.Editor.Reference;
 using TFTAnalyzer.Editor.RiotApi;
 using TFTAnalyzer.Editor.UI.Collection;
 using TFTAnalyzer.Serialization;
+using TFTAnalyzer.Validation;
+using UnityEngine;
 using static TFTAnalyzer.Tests.Reference.ReferenceTestSupport;
 
 namespace TFTAnalyzer.Tests.Reference
@@ -65,7 +67,7 @@ namespace TFTAnalyzer.Tests.Reference
             var client = new RiotApiClient(new EnvironmentRiotApiKeyProvider(() => "fabricated-key"), transport);
             var seeds = new EnvironmentSeedPuuidProvider(() => "seed-a");
             return legacyConstructor
-                ? new MatchCollectionService(Catalog(), new ObservationStore(paths), client, seeds, report => { })
+                ? new MatchCollectionService(Catalog(), new ObservationStore(paths), client, seeds, report => { }, incomplete)
                 : new MatchCollectionService(Catalog(), new ObservationStore(paths), client, seeds, report => { }, incomplete, reader, save);
         }
 
@@ -81,9 +83,31 @@ namespace TFTAnalyzer.Tests.Reference
             s.Quarantined, s.QuarantineReportSaved, s.QuarantineReportFailed, s.QuarantineReportTruncated
         });
 
+        /// <summary>Relative paths with content hashes; incomplete-record file names are random and are compared by content only.</summary>
         private static string Tree(string root) => string.Join("\n", Directory.GetFileSystemEntries(root, "*", SearchOption.AllDirectories)
-            .OrderBy(p => p, StringComparer.Ordinal).Select(p => p.Substring(root.Length) +
-                (File.Exists(p) ? ":" + ContentHasher.Sha256Hex(File.ReadAllBytes(p)) : "/")));
+            .Select(p =>
+            {
+                var relative = p.Substring(root.Length);
+                if (File.Exists(p) && Path.GetFileName(Path.GetDirectoryName(p)) == "incomplete-matches" && p.EndsWith(".json", StringComparison.Ordinal))
+                    relative = Path.GetDirectoryName(relative) + Path.DirectorySeparatorChar + "(record).json";
+                return relative + (File.Exists(p) ? ":" + ContentHasher.Sha256Hex(File.ReadAllBytes(p)) : "/");
+            })
+            .OrderBy(p => p, StringComparer.Ordinal));
+
+        /// <summary>Publishes the fixture catalog under the run's project root so real incomplete-record writes succeed.</summary>
+        private static CatalogIndex Publish(AnalyzerStorePaths paths)
+        {
+            var catalogPaths = new StaticCatalogPaths(paths.ProjectRoot);
+            var catalog = Catalog();
+            var writer = new CatalogAssetWriter(catalogPaths);
+            var staging = catalogPaths.CreateStagingDirectory();
+            var staged = writer.WriteStagedCatalog(catalog, new CatalogValidator().Validate(catalog), staging);
+            writer.Publish(staged, catalogPaths.CanonicalFinalDirectory(Identity()));
+            writer.CleanupStaging(staging);
+            var index = ScriptableObject.CreateInstance<CatalogIndex>();
+            index.Upsert(Identity(), staged.ContentHash, catalogPaths.CatalogAssetPath(Identity()), false, "2026-11-01T00:00:00.0000000Z");
+            return index;
+        }
 
         [Test]
         public async Task OffNeverCallsTheFactoryAndMatchesTheLegacyRunOnDisk()
@@ -91,10 +115,28 @@ namespace TFTAnalyzer.Tests.Reference
             var ids = new[] { "N1", "R1", "X1", "V1", "Q1" };
             var legacyPaths = Paths("Legacy");
             var offPaths = Paths("Off");
-            var legacy = await Service(legacyPaths, new Transport(ids), legacyConstructor: true).CollectAsync(Request(false), null, default);
+            var legacyIndex = Publish(legacyPaths);
+            var offIndex = Publish(offPaths);
+            MatchCollectionSummary legacy, off;
             int factory = 0, saves = 0;
-            var off = await Service(offPaths, new Transport(ids), () => { factory++; return new ReferenceMatchReader(); },
-                (record, id, token) => { saves++; return ReferenceSaveResult.Saved; }).CollectAsync(Request(false), null, default);
+            try
+            {
+                // Both runs use the same real incomplete-record writer, so its files join the tree comparison.
+                var legacyIncomplete = new IncompleteMatchStore(legacyPaths);
+                var offIncomplete = new IncompleteMatchStore(offPaths);
+                legacy = await Service(legacyPaths, new Transport(ids), incomplete: (r, i, t) => legacyIncomplete.Save(r, legacyIndex, i, t),
+                    legacyConstructor: true).CollectAsync(Request(false), null, default);
+                off = await Service(offPaths, new Transport(ids), () => { factory++; return new ReferenceMatchReader(); },
+                    (record, id, token) => { saves++; return ReferenceSaveResult.Saved; },
+                    (r, i, t) => offIncomplete.Save(r, offIndex, i, t)).CollectAsync(Request(false), null, default);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(legacyIndex);
+                UnityEngine.Object.DestroyImmediate(offIndex);
+            }
+            Assert.That(legacy.IncompleteSaved, Is.EqualTo(3), "Fixture sanity: R1, X1 and V1 are written as incomplete records.");
+            Assert.That(Directory.GetFiles(Path.Combine(offPaths.RootDirectory, "incomplete-matches"), "*.json"), Has.Length.EqualTo(3));
             Assert.That(factory, Is.Zero);
             Assert.That(saves, Is.Zero);
             Assert.That(JsonConvert.SerializeObject(off), Is.EqualTo(JsonConvert.SerializeObject(legacy)));
@@ -136,9 +178,37 @@ namespace TFTAnalyzer.Tests.Reference
                 on = await Service(Paths("On"), new Transport(ids), null, session.Save).CollectAsync(Request(true), null, default);
             Assert.That(on.ReferenceDuplicate, Is.EqualTo(2), "Repeat runs re-request the same matches; the HMAC key deduplicates.");
             Assert.That(ReferenceTotal(on), Is.EqualTo(candidates));
-            foreach (var file in Directory.GetFiles(Path.Combine(_root, "On"), "*", SearchOption.AllDirectories))
+            // The random 32-byte key file is binary and is excluded from the text search.
+            foreach (var file in Directory.GetFiles(Path.Combine(_root, "On"), "*", SearchOption.AllDirectories)
+                         .Where(path => Path.GetFileName(path) != "reference.key"))
                 foreach (var forbidden in new[] { "R1", "R2", "seed-a", "fabricated-key", "FAKE-PUUID", "FakePlayer", "Rel Build01" })
                     Assert.That(File.ReadAllText(file), Does.Not.Contain(forbidden), file);
+        }
+
+        [Test]
+        public async Task IncompleteAndReferenceSavingFailIndependently()
+        {
+            var ids = new[] { "R1", "R2", "V1", "X1", "N1" };
+            Func<MatchReadWithIncompleteResult, TFTAnalyzer.Domain.CatalogIdentity, CancellationToken, IncompleteSaveResult> savedIncomplete =
+                (r, i, t) => IncompleteSaveResult.Saved;
+            Func<MatchReadWithIncompleteResult, TFTAnalyzer.Domain.CatalogIdentity, CancellationToken, IncompleteSaveResult> brokenIncomplete =
+                (r, i, t) => throw new IOException("synthetic incomplete failure");
+            Func<ReferenceMatchRecord, string, CancellationToken, ReferenceSaveResult> savedReference = (r, i, t) => ReferenceSaveResult.Saved;
+            Func<ReferenceMatchRecord, string, CancellationToken, ReferenceSaveResult> brokenReference =
+                (r, i, t) => throw new IOException("synthetic reference failure");
+            var baseline = await Service(Paths("Base"), new Transport(ids), null, savedReference, savedIncomplete).CollectAsync(Request(true), null, default);
+            var noIncomplete = await Service(Paths("NoIncomplete"), new Transport(ids), null, savedReference, brokenIncomplete).CollectAsync(Request(true), null, default);
+            var noReference = await Service(Paths("NoReference"), new Transport(ids), null, brokenReference, savedIncomplete).CollectAsync(Request(true), null, default);
+            string ReferenceOnly(MatchCollectionSummary s) => JsonConvert.SerializeObject(new
+                { s.ReferenceSaved, s.ReferenceDuplicate, s.ReferenceFull, s.ReferenceRejectedByReason, s.ReferenceFailed, s.ReferenceLatchReason });
+            Assert.That(baseline.IncompleteSaved, Is.EqualTo(4), "R1, R2, V1 and X1 are incomplete candidates.");
+            Assert.That(baseline.ReferenceSaved, Is.EqualTo(2));
+            Assert.That(noIncomplete.IncompleteFailed, Is.EqualTo(4));
+            Assert.That(ReferenceOnly(noIncomplete), Is.EqualTo(ReferenceOnly(baseline)), "Incomplete-save failures do not change reference counts.");
+            Assert.That(noReference.ReferenceFailed, Is.EqualTo(2));
+            Assert.That(noReference.ReferenceLatchReason, Is.EqualTo(ReferenceLatchReason.IoFailed));
+            Assert.That(ExistingSummary(noReference), Is.EqualTo(ExistingSummary(baseline)),
+                "Reference-save failures do not change incomplete or normal counts.");
         }
 
         [TestCase("Corrupt", ReferenceLatchReason.Corrupt)]

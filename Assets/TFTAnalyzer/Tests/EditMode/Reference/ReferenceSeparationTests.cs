@@ -31,7 +31,8 @@ namespace TFTAnalyzer.Tests.Reference
         {
             typeof(ObservationStore), typeof(ObservationJson), typeof(AggregateStore), typeof(AggregateBuilder),
             typeof(AnalysisCsvExporter), typeof(IncompleteMatchStore), typeof(AnonymousMatchObservation),
-            typeof(MetricPresentation), typeof(MetricPolicy), typeof(MetricRowViewModel), typeof(AnalysisFilters)
+            typeof(MetricPresentation), typeof(MetricPolicy), typeof(MetricRowViewModel), typeof(AnalysisFilters),
+            typeof(AggregateSnapshot), typeof(ScopeAggregate), typeof(PresentedRatio), typeof(MetricVisibility), typeof(AnalysisSnapshot)
         };
 
         private static readonly Func<MemberInfo, bool> ReferenceRule = IlReferenceScanner.Rule(type => ForbiddenForReference.Contains(type));
@@ -108,6 +109,9 @@ namespace TFTAnalyzer.Tests.Reference
         [TestCase(typeof(ConstructsMetricPolicy), false)]
         [TestCase(typeof(ClosureReferencesAggregateBuilder), true)]
         [TestCase(typeof(AsyncConstructsIncompleteStore), true)]
+        [TestCase(typeof(GenericArgumentOnly), false)]
+        [TestCase(typeof(LocalVariableOnly), false)]
+        [TestCase(typeof(GenericArgumentOnlyInClosure), true)]
         public void ScannerCatchesEachForbiddenReferenceShape(Type control, bool onlyInGeneratedTypes)
         {
             Assert.That(Scan(new[] { control }, ReferenceRule), Is.Not.Empty, control.Name);
@@ -144,4 +148,24 @@ namespace TFTAnalyzer.Tests.Reference.SeparationControls
         internal async Task<object> Make(AnalyzerStorePaths paths) { await Task.Yield(); return new ReferenceMatchStore(paths); }
     }
     internal sealed class CleanControl { internal int Add(int left, int right) => left + right; }
+    // The forbidden type appears only as a generic method argument (not in its return or parameter types).
+    internal sealed class GenericArgumentOnly
+    {
+        internal int Make() => Count<MetricRowViewModel>();
+        private static int Count<T>() => 0;
+    }
+    // The forbidden type appears only in a local variable signature.
+    internal sealed class LocalVariableOnly
+    {
+        internal object Make()
+        {
+            AnalysisSnapshot snapshot = null;
+            return snapshot;
+        }
+    }
+    internal sealed class GenericArgumentOnlyInClosure
+    {
+        internal Func<int> Make(int seed) => () => seed + Count<MetricVisibility>();
+        private static int Count<T>() => 0;
+    }
 }

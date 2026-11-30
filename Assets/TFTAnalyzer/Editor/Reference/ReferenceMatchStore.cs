@@ -10,7 +10,7 @@ namespace TFTAnalyzer.Editor.Reference
 {
     internal enum ReferenceSaveResult { Saved, Duplicate, Full, Unavailable, Corrupt, KeyUnavailable, Failed }
     public enum ReferenceReadStatus { Empty, Ready, Corrupt, Unavailable, Failed }
-    public enum ReferenceDeleteResult { Deleted, Unavailable, Failed }
+    public enum ReferenceDeleteResult { Deleted, Unavailable, Failed, DeletedWithCleanupFailure }
 
     /// <summary>All complete records, or a status without partial results. Public only as an opaque source result.</summary>
     public sealed class ReferenceReadResult
@@ -41,6 +41,7 @@ namespace TFTAnalyzer.Editor.Reference
         private readonly AnalyzerStorePaths _paths;
         private readonly Action<Stream, byte[]> _write;
         private readonly Action<Stream, long> _restore;
+        private readonly Func<string, FileStream> _openLock;
         private int _activeSessions;
 
         internal string DirectoryPath => Path.Combine(_paths.RootDirectory, "reference");
@@ -51,12 +52,14 @@ namespace TFTAnalyzer.Editor.Reference
         /// <summary>Open write sessions; closing a session decrements it.</summary>
         internal int ActiveSessions => Volatile.Read(ref _activeSessions);
 
-        /// <summary>Write/restore hooks exist only for deterministic failure tests.</summary>
-        internal ReferenceMatchStore(AnalyzerStorePaths paths, Action<Stream, byte[]> write = null, Action<Stream, long> restore = null)
+        /// <summary>Write/restore/lock-open hooks exist only for deterministic failure tests.</summary>
+        internal ReferenceMatchStore(AnalyzerStorePaths paths, Action<Stream, byte[]> write = null, Action<Stream, long> restore = null,
+            Func<string, FileStream> openLock = null)
         {
             _paths = paths ?? throw new ArgumentNullException(nameof(paths));
             _write = write ?? ((stream, bytes) => stream.Write(bytes, 0, bytes.Length));
             _restore = restore ?? ((stream, length) => { stream.SetLength(length); stream.Flush(); ((FileStream)stream).Flush(true); });
+            _openLock = openLock ?? (path => new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None));
         }
 
         /// <summary>Lowercase hex HMAC-SHA256 of the match ID; the ID itself never leaves memory.</summary>
@@ -75,22 +78,23 @@ namespace TFTAnalyzer.Editor.Reference
         /// Recovers once into memory. Without a reference directory it opens an empty session and creates nothing.
         /// Never throws; a failed open yields a session whose every save returns that status.
         /// </summary>
-        internal ReferenceWriteSession OpenSession()
+        internal ReferenceWriteSession OpenSession(CancellationToken token = default(CancellationToken))
         {
-            Interlocked.Increment(ref _activeSessions);
+            token.ThrowIfCancellationRequested();
             try
             {
                 if (!PrepareExisting()) return new ReferenceWriteSession(this, null, new Recovered(), null);
                 using (var lease = Lease())
                 {
                     if (lease == null) return new ReferenceWriteSession(this, ReferenceSaveResult.Unavailable, null, null);
-                    var recovered = Recover(true, false, CancellationToken.None);
+                    var recovered = Recover(true, false, token);
                     if (recovered == null) return new ReferenceWriteSession(this, ReferenceSaveResult.Corrupt, null, null);
                     var key = ReadKey();
                     if (recovered.Count > 0 && key == null) return new ReferenceWriteSession(this, ReferenceSaveResult.KeyUnavailable, null, null);
                     return new ReferenceWriteSession(this, null, recovered, key);
                 }
             }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
             catch { return new ReferenceWriteSession(this, ReferenceSaveResult.Failed, null, null); }
         }
 
@@ -120,6 +124,7 @@ namespace TFTAnalyzer.Editor.Reference
         /// <summary>
         /// Deletes records, then key, then releases and removes the lock and empty directory. Works in corrupt and
         /// keyless states; a failed record deletion keeps the key so the store is never left key-only blocked.
+        /// A cleanup failure after the records are gone is <see cref="ReferenceDeleteResult.DeletedWithCleanupFailure"/>.
         /// </summary>
         internal ReferenceDeleteResult DeleteAll(CancellationToken token)
         {
@@ -133,8 +138,13 @@ namespace TFTAnalyzer.Editor.Reference
                     foreach (var path in new[] { RecordsPath, KeyPath, KeyTempPath }) AnalyzerStorePaths.RejectReparsePoints(path);
                     try { if (File.Exists(RecordsPath)) File.Delete(RecordsPath); }
                     catch { return ReferenceDeleteResult.Failed; }
-                    if (File.Exists(KeyPath)) File.Delete(KeyPath);
-                    if (File.Exists(KeyTempPath)) File.Delete(KeyTempPath);
+                    // Records are gone from here on; later cleanup failures are reported separately, never as a data failure.
+                    try
+                    {
+                        if (File.Exists(KeyPath)) File.Delete(KeyPath);
+                        if (File.Exists(KeyTempPath)) File.Delete(KeyTempPath);
+                    }
+                    catch { return ReferenceDeleteResult.DeletedWithCleanupFailure; }
                 }
                 try
                 {
@@ -142,7 +152,7 @@ namespace TFTAnalyzer.Editor.Reference
                     File.Delete(LockPath);
                     if (Directory.GetFileSystemEntries(DirectoryPath).Length == 0) Directory.Delete(DirectoryPath);
                 }
-                catch { } // Data and key are gone; a lock file left by a concurrent opener is harmless.
+                catch { return ReferenceDeleteResult.DeletedWithCleanupFailure; }
                 return ReferenceDeleteResult.Deleted;
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
@@ -184,7 +194,8 @@ namespace TFTAnalyzer.Editor.Reference
                         if (current != null) Array.Clear(current, 0, current.Length);
                         if (!same) return ReferenceSaveResult.KeyUnavailable;
                     }
-                    if (session.Key == null) session.SetKey(CreateKey());
+                    // Zero records here; a valid key another writer created meanwhile is adopted, never overwritten.
+                    if (session.Key == null) session.SetKey(ReadKey() ?? CreateKey());
                     var hash = MatchKey(session.Key, matchId);
                     if (session.Contains(hash)) return ReferenceSaveResult.Duplicate;
                     var bytes = Utf8.GetBytes(ReferenceMatchJson.Serialize(record.WithKey(hash)) + "\n");
@@ -215,6 +226,7 @@ namespace TFTAnalyzer.Editor.Reference
             catch { return ReferenceSaveResult.Failed; }
         }
 
+        internal void SessionOpened() => Interlocked.Increment(ref _activeSessions);
         internal void SessionClosed() => Interlocked.Decrement(ref _activeSessions);
 
         /// <summary>Checks links on the root and directory; false when the reference directory does not exist.</summary>
@@ -225,13 +237,15 @@ namespace TFTAnalyzer.Editor.Reference
             return Directory.Exists(DirectoryPath);
         }
 
-        /// <summary>Opens the operation lock exclusively; null only when another holder has it.</summary>
+        /// <summary>
+        /// Opens the operation lock exclusively; null only for a Win32 sharing (32) or lock (33) violation, i.e. another
+        /// holder. Every other I/O error propagates and becomes Failed.
+        /// </summary>
         private FileStream Lease()
         {
             AnalyzerStorePaths.RejectReparsePoints(LockPath);
-            try { return new FileStream(LockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
-            catch (IOException error) when (!(error is FileNotFoundException) && !(error is DirectoryNotFoundException) &&
-                                            !(error is PathTooLongException)) { return null; }
+            try { return _openLock(LockPath); }
+            catch (IOException error) when ((error.HResult & 0xFFFF) == 32 || (error.HResult & 0xFFFF) == 33) { return null; }
         }
 
         /// <summary>Returns the 32-byte key, or null when missing or of any other length; I/O errors propagate.</summary>
@@ -352,6 +366,7 @@ namespace TFTAnalyzer.Editor.Reference
             ReferenceMatchStore.Recovered recovered, byte[] key)
         {
             _store = store;
+            _store.SessionOpened();
             Status = status;
             if (recovered != null) Replace(recovered);
             Key = key;

@@ -425,6 +425,73 @@ namespace TFTAnalyzer.Tests.Reference
         }
 
         [Test]
+        public void KeyOnlySessionDoesNotWriteWithAKeyRemovedByAnotherWriter()
+        {
+            Directory.CreateDirectory(Dir);
+            File.WriteAllBytes(KeyPath, FixedKey());
+            using (var session = _store.OpenSession())
+            {
+                Assert.That(session.HasKeyMaterial, Is.True, "Precondition: key present, zero records.");
+                Assert.That(new ReferenceMatchStore(_paths).DeleteAll(CancellationToken.None), Is.EqualTo(ReferenceDeleteResult.Deleted));
+                Assert.That(session.Save(Record(), "M1", CancellationToken.None), Is.EqualTo(ReferenceSaveResult.KeyUnavailable),
+                    "Committed length 0 on both sides; only the key re-check notices the deletion.");
+                Assert.That(File.Exists(RecordsPath), Is.False);
+            }
+            Assert.That(SaveOnce("M1"), Is.EqualTo(ReferenceSaveResult.Saved), "A new session starts safely with a new key.");
+        }
+
+        [Test]
+        public void KeylessSessionAdoptsAValidKeyCreatedMeanwhileInsteadOfOverwritingIt()
+        {
+            using (var session = _store.OpenSession())
+            {
+                Assert.That(session.HasKeyMaterial, Is.False, "Precondition: no directory, no key, zero records.");
+                Directory.CreateDirectory(Dir);
+                File.WriteAllBytes(KeyPath, FixedKey());
+                Assert.That(session.Save(Record(), "M1", CancellationToken.None), Is.EqualTo(ReferenceSaveResult.Saved));
+            }
+            Assert.That(File.ReadAllBytes(KeyPath), Is.EqualTo(FixedKey()), "The other writer's key is kept.");
+            Assert.That((string)JObject.Parse(File.ReadAllText(RecordsPath))["key"], Is.EqualTo(ReferenceMatchStore.MatchKey(FixedKey(), "M1")));
+        }
+
+        [Test]
+        public void OpeningASessionObservesCancellationAndLeavesNoOpenSession()
+        {
+            Assert.That(SaveOnce("M1"), Is.EqualTo(ReferenceSaveResult.Saved));
+            Assert.Throws<OperationCanceledException>(() => _store.OpenSession(new CancellationToken(true)));
+            Assert.That(_store.ActiveSessions, Is.Zero);
+            using (Hold(LockPath)) { }
+        }
+
+        [TestCase(32, "Unavailable")]
+        [TestCase(33, "Unavailable")]
+        [TestCase(5, "Failed")]
+        [TestCase(-1, "Failed")]
+        public void OnlySharingOrLockViolationsMeanUnavailable(int win32, string expected)
+        {
+            Assert.That(SaveOnce("M1"), Is.EqualTo(ReferenceSaveResult.Saved));
+            var store = new ReferenceMatchStore(_paths, openLock: path => throw (win32 < 0 ? new IOException("synthetic")
+                : new IOException("synthetic", unchecked((int)0x80070000) | win32)));
+            using (var session = store.OpenSession())
+                Assert.That(session.Save(Record(), "M2", CancellationToken.None).ToString(), Is.EqualTo(expected));
+            Assert.That(store.ReadAll(CancellationToken.None).Status.ToString(), Is.EqualTo(expected));
+            Assert.That(store.DeleteAll(CancellationToken.None).ToString(), Is.EqualTo(expected));
+            Assert.That(File.ReadAllLines(RecordsPath).Length, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void DeletedRecordsWithAFailedCleanupAreReportedSeparately()
+        {
+            Assert.That(SaveOnce("M1"), Is.EqualTo(ReferenceSaveResult.Saved));
+            using (new FileStream(KeyPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+                Assert.That(_store.DeleteAll(CancellationToken.None), Is.EqualTo(ReferenceDeleteResult.DeletedWithCleanupFailure));
+            Assert.That(File.Exists(RecordsPath), Is.False, "The records themselves are gone.");
+            Assert.That(_store.ReadAll(CancellationToken.None).Status, Is.EqualTo(ReferenceReadStatus.Empty));
+            Assert.That(_store.DeleteAll(CancellationToken.None), Is.EqualTo(ReferenceDeleteResult.Deleted));
+            Assert.That(Directory.Exists(Dir), Is.False);
+        }
+
+        [Test]
         public void CancellationAfterADurableWriteIsSaved()
         {
             using (var cancellation = new CancellationTokenSource())

@@ -200,6 +200,7 @@ namespace TFTAnalyzer.Editor.Reference
                 DeleteStatusText = !attempt.Ran ? GateBusyText :
                     attempt.Result == ReferenceDeleteResult.Deleted ? "참고 기록을 모두 삭제했습니다." :
                     attempt.Result == ReferenceDeleteResult.Unavailable ? "다른 Editor가 참고 기록을 사용 중이라 삭제하지 않았습니다. 그 작업이 끝난 뒤 다시 시도해 주세요." :
+                    attempt.Result == ReferenceDeleteResult.DeletedWithCleanupFailure ? "기록은 지웠지만 일부 정리에 실패했습니다(키·임시·잠금 파일). 다시 모두 삭제하면 정리됩니다." :
                     "참고 기록을 삭제하지 못했습니다. 기록을 지우지 못하면 키는 남겨 둡니다. 다시 시도해 주세요.";
             }
             catch (OperationCanceledException) when (_disposed) { return; }

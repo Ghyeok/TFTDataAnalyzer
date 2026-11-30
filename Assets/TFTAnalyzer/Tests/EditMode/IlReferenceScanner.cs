@@ -8,7 +8,8 @@ namespace TFTAnalyzer.Tests
 {
     /// <summary>
     /// Phase-1 IL token scanner shared by separation tests: method-body tokens plus field, property, method signature,
-    /// base type and interface checks. <see cref="WithNested"/> adds nested and compiler-generated types.
+    /// base type and interface checks, generic method arguments and local variable signatures.
+    /// <see cref="WithNested"/> adds nested and compiler-generated types.
     /// </summary>
     internal static class IlReferenceScanner
     {
@@ -60,6 +61,11 @@ namespace TFTAnalyzer.Tests
             foreach (var method in type.GetConstructors(All).Cast<MethodBase>().Concat(type.GetMethods(All)))
             {
                 if (forbidden(method)) violations.Add(type.FullName + "." + method.Name + " signature");
+                // Local variable signatures can name a type that no instruction token mentions.
+                IList<LocalVariableInfo> locals;
+                try { locals = method.GetMethodBody()?.LocalVariables; } catch (Exception) { locals = null; }
+                foreach (var local in locals ?? Array.Empty<LocalVariableInfo>())
+                    if (forbidden(local.LocalType)) violations.Add(type.FullName + "." + method.Name + " local " + local.LocalType.FullName);
                 foreach (var reference in References(method).Where(forbidden))
                     violations.Add(type.FullName + "." + method.Name + " -> " + reference.DeclaringType?.FullName + "." + reference.Name);
             }
@@ -91,8 +97,10 @@ namespace TFTAnalyzer.Tests
                     case null: return false;
                     case Type type: return IsForbidden(type);
                     case FieldInfo field: return IsForbidden(field.DeclaringType) || IsForbidden(field.FieldType);
+                    // Generic method arguments may name a type that appears in neither the return nor parameter types.
                     case MethodInfo method: return IsForbidden(method.DeclaringType) || IsForbidden(method.ReturnType) ||
-                                                   method.GetParameters().Any(p => IsForbidden(p.ParameterType));
+                                                   method.GetParameters().Any(p => IsForbidden(p.ParameterType)) ||
+                                                   (method.IsGenericMethod && method.GetGenericArguments().Any(IsForbidden));
                     case ConstructorInfo constructor: return IsForbidden(constructor.DeclaringType) ||
                                                              constructor.GetParameters().Any(p => IsForbidden(p.ParameterType));
                     default: return IsForbidden(member.DeclaringType);

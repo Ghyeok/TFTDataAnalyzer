@@ -23,6 +23,9 @@ namespace TFTAnalyzer.Editor.Reference
         private static readonly long EarliestMs = new DateTimeOffset(ReferenceMatchRecord.EarliestDayUtc).ToUnixTimeMilliseconds();
         private static readonly long EndMs = new DateTimeOffset(ReferenceMatchRecord.EndDayUtc).ToUnixTimeMilliseconds();
 
+        /// <summary>Created only by the collection path (or tests); the type is public solely as a ReadWithIncomplete argument.</summary>
+        internal ReferenceMatchReader() { }
+
         /// <summary>Returns one outcome; syntax or structural failures become the first reason, cancellation propagates.</summary>
         internal ReferenceReadOutcome Read(Stream completeCapture, string expectedMatchId, int requestedQueueId,
             string region, string tierBucket, CancellationToken token)
