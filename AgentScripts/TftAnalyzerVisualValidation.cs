@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
@@ -19,6 +20,10 @@ using UnityEngine.UIElements;
 
 public static class CollectionScopedVisualValidation
 {
+    private const string Prefix = "TftAnalyzerValidation_";
+    // Same mechanism as the analysis tool: the process's native frames before this run, then exactly one new frame.
+    private static IntPtr[] _nativeBaseline = Array.Empty<IntPtr>();
+    private static int _nativeRaiseAttempts, _nativeTopmostApplied, _nativeAddedCount = -1;
     public static Task<object> Run() => Execute(false);
     public static Task<object> RunFailureProbe() => Execute(true);
     public static Task<object> RunInitializationFailureProbe() => Execute(true, true);
@@ -49,6 +54,8 @@ public static class CollectionScopedVisualValidation
     private static async Task<object> Execute(bool failAfterOpen, bool failBeforeShow=false, bool quarantine=false, bool failures=false, bool details=false, bool reference=false)
     {
         var previousFocus = EditorWindow.focusedWindow;
+        _nativeBaseline = NativeEditorWindows();
+        _nativeRaiseAttempts = 0; _nativeTopmostApplied = 0; _nativeAddedCount = -1;
         var existing = Resources.FindObjectsOfTypeAll<EditorWindow>();
         var beforeIds = existing.Select(value => value.GetInstanceID()).ToArray();
         var containerType=typeof(EditorWindow).Assembly.GetType("UnityEditor.ContainerWindow",true);
@@ -71,7 +78,7 @@ public static class CollectionScopedVisualValidation
             {
                 owned = ScriptableObject.CreateInstance<TftDataAnalyzerWindow>();
                 ownedId = owned.GetInstanceID();
-                owned.name = "TftAnalyzerValidation_" + Guid.NewGuid().ToString("N");
+                owned.name = Prefix + Guid.NewGuid().ToString("N");
                 File.WriteAllText(ownershipPath, JsonConvert.SerializeObject(new { Id=ownedId, Name=owned.name }));
                 typeof(TftDataAnalyzerWindow).GetField("_collection", BindingFlags.NonPublic | BindingFlags.Instance)
                     .SetValue(owned, new CollectionViewModel(service));
@@ -84,7 +91,7 @@ public static class CollectionScopedVisualValidation
                 shown=true;
                 if (failAfterOpen) throw new InvalidOperationException("Expected cleanup probe.");
                 owned.position = new Rect(80, 80, 940, 700);
-                owned.Focus();
+                owned.Focus(); RaiseOwned(owned);
                 await Task.Delay(200, deadline.Token);
                 owned.CreateGUI();
                 var referenceModel=typeof(TftDataAnalyzerWindow).GetField("_reference",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(owned);
@@ -122,7 +129,7 @@ public static class CollectionScopedVisualValidation
                     foreach(var width in new[]{940,500})
                     {
                         owned.position=new Rect(80,80,width,700);
-                        owned.Focus(); owned.Repaint();
+                        owned.Focus(); RaiseOwned(owned); owned.Repaint();
                         await Task.Delay(250,deadline.Token);
                         owned.rootVisualElement.Q<ScrollView>("collection-scroll").ScrollTo(host);
                         await Task.Delay(250,deadline.Token);
@@ -145,7 +152,7 @@ public static class CollectionScopedVisualValidation
                     foreach (var width in new[] { 940, 500 })
                     {
                         owned.position = new Rect(80, 80, width, 700);
-                        owned.Focus(); owned.Repaint();
+                        owned.Focus(); RaiseOwned(owned); owned.Repaint();
                         await Task.Delay(250, deadline.Token);
                         var scroll = owned.rootVisualElement.Q<ScrollView>("collection-scroll");
                         scroll.ScrollTo(toggle);
@@ -158,7 +165,7 @@ public static class CollectionScopedVisualValidation
                             for (var pass = 0; pass < 2; pass++)
                             {
                                 AlignTop(scroll, resultLine);
-                                owned.Focus(); owned.Repaint();
+                                owned.Focus(); RaiseOwned(owned); owned.Repaint();
                                 await Task.Delay(250, deadline.Token);
                             }
                             stage="ReferenceResult-" + width;
@@ -180,7 +187,7 @@ public static class CollectionScopedVisualValidation
                             await model.StartAsync(summary => true);
                             if (failures ? model.Progress.Failed != 6 : model.Progress.Quarantined != 2)
                                 throw new InvalidOperationException("Synthetic run did not settle.");
-                            owned.Focus(); owned.Repaint();
+                            owned.Focus(); RaiseOwned(owned); owned.Repaint();
                             await Task.Delay(200, deadline.Token);
                             if (failures)
                             {
@@ -196,13 +203,13 @@ public static class CollectionScopedVisualValidation
                 }
                 else
                 {
-                    owned.Focus();
+                    owned.Focus(); RaiseOwned(owned);
                     owned.Repaint();
                     await Task.Delay(200, deadline.Token);
                     stage="Capture940";
                     captures.Add(Capture(owned, root));
                     owned.position = new Rect(80, 80, 500, 300);
-                    owned.Focus();
+                    owned.Focus(); RaiseOwned(owned);
                     owned.Repaint();
                     await Task.Delay(200, deadline.Token);
                     stage="Capture500";
@@ -227,6 +234,7 @@ public static class CollectionScopedVisualValidation
         var report = new {
             Passed = !leaked && preserved && restored && addedContainers.Length==0 && missingContainers.Length==0 &&
                 (failBeforeShow || failAfterOpen || (referenceSourceIsSynthetic && referenceSource.Reads==0)) &&
+                (failBeforeShow || failAfterOpen || (_nativeRaiseAttempts > 0 && _nativeTopmostApplied == _nativeRaiseAttempts)) &&
                 (!reference || (captures.Count==3 && targetVisibility.Count==3 && targetVisibility.All(value => value))) &&
                 (failAfterOpen ? failure == "ExpectedFailure" : failure == ""),
             Failure = failure, Stage=stage, OfflineCredentials=true, BeforeIds=beforeIds, OwnedIds=new[] {ownedId}, AfterIds=afterIds,
@@ -237,7 +245,11 @@ public static class CollectionScopedVisualValidation
             SyntheticCollectionCalls=service.Calls, ActualApiCalls=0,
             ReferenceSourceIsSynthetic=referenceSourceIsSynthetic, ReferenceSourceReads=referenceSource.Reads,
             ReferenceSourceDeletes=referenceSource.Deletes,
-            AllTargetsVisible=targetVisibility.All(value => value), TargetVisibilityChecks=targetVisibility.Count
+            AllTargetsVisible=targetVisibility.All(value => value), TargetVisibilityChecks=targetVisibility.Count,
+            // Owned-frame visibility evidence: applied only when exactly one native frame was added by this run.
+            NativeBaselineCount=_nativeBaseline.Length, NativeAddedCount=_nativeAddedCount,
+            NativeRaiseAttempts=_nativeRaiseAttempts, NativeTopmostApplied=_nativeTopmostApplied,
+            OwnedNativeVisibilityApplied=_nativeRaiseAttempts > 0 && _nativeTopmostApplied == _nativeRaiseAttempts
         };
         var reportName=failBeforeShow ? "collection-visual-initialization-failure-cleanup.json" :
             failAfterOpen ? "collection-visual-failure-cleanup.json" : quarantine ? "collection-quarantine-visual-final.json" :
@@ -247,6 +259,47 @@ public static class CollectionScopedVisualValidation
             JsonConvert.SerializeObject(report, Formatting.Indented));
         return report;
     }
+
+    /// <summary>
+    /// Keeps the exact owned frame above other applications so ReadScreenPixel captures it. Applies HWND_TOPMOST only
+    /// when exactly one native frame of this process was added after the run's baseline; never matches by title or type,
+    /// so user frames are never changed. The frame is removed with the owned window when it closes.
+    /// </summary>
+    private static void RaiseOwned(EditorWindow window)
+    {
+        _nativeRaiseAttempts++;
+        if (Application.platform != RuntimePlatform.WindowsEditor)
+            throw new InvalidOperationException("OwnedNativeVisibilityUnavailable");
+        var added = NativeEditorWindows().Except(_nativeBaseline).ToArray();
+        _nativeAddedCount = added.Length;
+        if (added.Length != 1 || window == null || !window.name.StartsWith(Prefix, StringComparison.Ordinal))
+            throw new InvalidOperationException("OwnedNativeIdentityAmbiguous");
+        if (!SetWindowPos(added[0], new IntPtr(-1), 0, 0, 0, 0, 0x0013))
+            throw new InvalidOperationException("OwnedNativeVisibilityUnavailable");
+        _nativeTopmostApplied++;
+    }
+
+    private static IntPtr[] NativeEditorWindows()
+    {
+        if (Application.platform != RuntimePlatform.WindowsEditor) return Array.Empty<IntPtr>();
+        var process = (uint)System.Diagnostics.Process.GetCurrentProcess().Id;
+        var handles = new System.Collections.Generic.List<IntPtr>();
+        NativeWindowCallback callback = (handle, _) =>
+        {
+            uint owner;
+            GetWindowThreadProcessId(handle, out owner);
+            if (owner == process) handles.Add(handle);
+            return true;
+        };
+        EnumWindows(callback, IntPtr.Zero);
+        return handles.ToArray();
+    }
+
+    private delegate bool NativeWindowCallback(IntPtr handle, IntPtr parameter);
+    [DllImport("user32.dll")] private static extern bool EnumWindows(NativeWindowCallback callback, IntPtr parameter);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr handle, out uint process);
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetWindowPos(IntPtr handle, IntPtr after, int x, int y, int width, int height, uint flags);
 
     private static void ReleaseOwned(EditorWindow owned,bool shown)
     {
