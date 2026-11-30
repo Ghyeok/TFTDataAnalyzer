@@ -98,3 +98,18 @@
 - 커밋 `8e7e2ef`(저장소: 키 없는 세션의 유효 키 채택, 잠금 위반 재시도), `80fee58`(수집·화면 모델: 참고 저장 작업 스레드 실행, 대리자 없음 즉시 실패, 일시적 결과 재읽기).
 - 3차의 `RecoveredRecordsWithAKeyTheSessionNeverHadStayKeyUnavailable`은 새 기대와 반대여서 `KeylessSessionAdoptsTheValidKeyOfRecordsWrittenMeanwhile`로 바꿨다. 반대 방향 회귀 `SessionWithAKeyStillRefusesRecordsWrittenUnderAnotherKey`를 더했다.
 - RED `review9-red.xml` 8/110, GREEN `review9-green.xml` 461/461(15개 클래스). 사용량(누적) 토큰 812,073.
+
+## 10차 (`/code-review high` 재리뷰 nit 3건)
+
+- 재리뷰(`90cfa68`): 차단 정확성 결함 0, nit 4건. 사용량 토큰 224,623, 도구 30회, 387초.
+- 개발 리드는 3건만 반영하기로 했다. 커밋 `be1a3eb`:
+  - 참고 결과 줄은 실행 시작 때 고정된 플래그(`ReferenceEnabled`)가 켜졌을 때만 보인다.
+  - 참고 하한은 정상 표에 **적용된** 기준을 따른다.
+  - `_lifetime`을 안전한 시점에 Dispose한다.
+- 반영하지 않은 1건: 비 Windows에서 도구가 `NotApplied`를 실패로 보는 문제. 이 프로젝트 환경과 무관해 기록만 한다.
+- RED `review10-red.xml` 4/35, GREEN `review10-green.xml` 165/165.
+
+## 11차 (분석 화면 검증 도구의 하한 미달 상태)
+
+- 10차 뒤 GUI 실행에서 분석 `-Reference`가 below-floor 단계에서 실패했다. 도구가 입력값만 200으로 바꿨는데, 이제 참고 하한은 적용된 기준을 따르기 때문이다. 정리는 정상이었다.
+- 커밋 `dd43ee7`: 상태별 목표 기준을 정상 표 새로고침으로 적용한 뒤 캡처한다. `AppliedNormalMinimum`과 `NormalMinimumApplications`를 기록한다. 판정은 `LoadCalls == normalApplications`다. 사용량(누적) 토큰 843,021.
