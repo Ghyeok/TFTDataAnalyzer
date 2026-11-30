@@ -562,6 +562,23 @@ namespace TFTAnalyzer.Tests.Reference
         }
 
         [Test]
+        public void JunctionFixtureKeepsPercentCharactersLiteral()
+        {
+            if (Path.DirectorySeparatorChar != '\\') Assert.Ignore("Windows junction fixture.");
+            var target = Path.Combine(_root, "target%TEMP%dir");
+            Directory.CreateDirectory(target);
+            File.WriteAllText(Path.Combine(target, "sentinel.txt"), "literal");
+            var link = Path.Combine(_root, "link%PATH%name");
+            Junction(link, target);
+            try
+            {
+                Assert.That((File.GetAttributes(link) & FileAttributes.ReparsePoint) != 0, Is.True);
+                Assert.That(File.ReadAllText(Path.Combine(link, "sentinel.txt")), Is.EqualTo("literal"));
+            }
+            finally { if (Directory.Exists(link)) Directory.Delete(link); }
+        }
+
+        [Test]
         public void CancellationAfterADurableWriteIsSaved()
         {
             using (var cancellation = new CancellationTokenSource())
@@ -635,8 +652,12 @@ namespace TFTAnalyzer.Tests.Reference
         private static void Junction(string link, string target)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(link));
-            using (var process = Process.Start(new ProcessStartInfo("cmd.exe", "/d /c mklink /J \"" + link + "\" \"" + target + "\"")
-                { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true }))
+            // cmd expands %NAME% even inside quotes; the paths travel as environment values, which cmd expands only once.
+            var start = new ProcessStartInfo("cmd.exe", "/d /c mklink /J \"%REF_LINK%\" \"%REF_TARGET%\"")
+                { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+            start.EnvironmentVariables["REF_LINK"] = link;
+            start.EnvironmentVariables["REF_TARGET"] = target;
+            using (var process = Process.Start(start))
             {
                 if (!process.WaitForExit(5000)) { process.Kill(); Assert.Fail("Owned junction fixture creation timed out."); }
                 Assert.That(process.ExitCode, Is.Zero);

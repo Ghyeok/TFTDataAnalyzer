@@ -8,7 +8,7 @@ namespace TFTAnalyzer.Tests
 {
     /// <summary>
     /// Phase-1 IL token scanner shared by separation tests: method-body tokens plus field, property, method signature,
-    /// base type and interface checks, generic method arguments and local variable signatures.
+    /// base type and interface checks, generic method arguments, local variable signatures and catch clause types.
     /// <see cref="WithNested"/> adds nested and compiler-generated types.
     /// </summary>
     internal static class IlReferenceScanner
@@ -61,11 +61,15 @@ namespace TFTAnalyzer.Tests
             foreach (var method in type.GetConstructors(All).Cast<MethodBase>().Concat(type.GetMethods(All)))
             {
                 if (forbidden(method)) violations.Add(type.FullName + "." + method.Name + " signature");
-                // Local variable signatures can name a type that no instruction token mentions.
-                IList<LocalVariableInfo> locals;
-                try { locals = method.GetMethodBody()?.LocalVariables; } catch (Exception) { locals = null; }
-                foreach (var local in locals ?? Array.Empty<LocalVariableInfo>())
+                // Local variable signatures and catch clauses can name a type that no instruction token mentions.
+                MethodBody body;
+                try { body = method.GetMethodBody(); } catch (Exception) { body = null; }
+                foreach (var local in body?.LocalVariables ?? (IList<LocalVariableInfo>)Array.Empty<LocalVariableInfo>())
                     if (forbidden(local.LocalType)) violations.Add(type.FullName + "." + method.Name + " local " + local.LocalType.FullName);
+                foreach (var clause in body?.ExceptionHandlingClauses ?? (IList<ExceptionHandlingClause>)Array.Empty<ExceptionHandlingClause>())
+                    // Only typed catch clauses carry CatchType; finally, fault and filter clauses are skipped.
+                    if (clause.Flags == ExceptionHandlingClauseOptions.Clause && forbidden(clause.CatchType))
+                        violations.Add(type.FullName + "." + method.Name + " catch " + clause.CatchType.FullName);
                 foreach (var reference in References(method).Where(forbidden))
                     violations.Add(type.FullName + "." + method.Name + " -> " + reference.DeclaringType?.FullName + "." + reference.Name);
             }

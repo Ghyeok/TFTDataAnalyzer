@@ -32,7 +32,8 @@ namespace TFTAnalyzer.Tests.Reference
             typeof(ObservationStore), typeof(ObservationJson), typeof(AggregateStore), typeof(AggregateBuilder),
             typeof(AnalysisCsvExporter), typeof(IncompleteMatchStore), typeof(AnonymousMatchObservation),
             typeof(MetricPresentation), typeof(MetricPolicy), typeof(MetricRowViewModel), typeof(AnalysisFilters),
-            typeof(AggregateSnapshot), typeof(ScopeAggregate), typeof(PresentedRatio), typeof(MetricVisibility), typeof(AnalysisSnapshot)
+            typeof(AggregateSnapshot), typeof(ScopeAggregate), typeof(PresentedRatio), typeof(MetricVisibility), typeof(AnalysisSnapshot),
+            typeof(AggregateGenerationLimitException), typeof(AggregateMetric), typeof(PairwiseMetric)
         };
 
         private static readonly Func<MemberInfo, bool> ReferenceRule = IlReferenceScanner.Rule(type => ForbiddenForReference.Contains(type));
@@ -89,6 +90,31 @@ namespace TFTAnalyzer.Tests.Reference
                     foreach (var forbidden in new[] { "augment", "gameversion", "matchid", "puuid", "lastround", "catalog", "riotid" })
                         Assert.That(name, Does.Not.Contain(forbidden), type.Name + "." + member.Name);
                 }
+            Assert.That(UnapprovedFields(typeof(ReferenceMatchRecord), "SchemaVersion", "MaxUnits", "MaxTraits", "MaxItems",
+                "EarliestDayUtc", "EndDayUtc", "StaticId", "KeyPattern", "DayPattern"), Is.Empty);
+            Assert.That(UnapprovedFields(typeof(ReferenceParticipant)), Is.Empty);
+            Assert.That(UnapprovedFields(typeof(ReferenceUnit)), Is.Empty);
+            Assert.That(UnapprovedFields(typeof(ReferenceTrait)), Is.Empty);
+        }
+
+        /// <summary>
+        /// Fields other than the compiler backing fields of the type's own properties and the explicitly approved
+        /// storage fields (constants, limits, validation patterns).
+        /// </summary>
+        private static string[] UnapprovedFields(Type type, params string[] approved)
+        {
+            var backing = new HashSet<string>(type.GetProperties(IlReferenceScanner.All).Select(p => "<" + p.Name + ">k__BackingField"),
+                StringComparer.Ordinal);
+            return type.GetFields(IlReferenceScanner.All).Select(f => f.Name)
+                .Where(name => !backing.Contains(name) && !approved.Contains(name, StringComparer.Ordinal))
+                .OrderBy(name => name, StringComparer.Ordinal).ToArray();
+        }
+
+        [Test]
+        public void FieldAllowlistRejectsAnUnapprovedDataField()
+        {
+            Assert.That(UnapprovedFields(typeof(RecordWithExtraField)), Is.EqualTo(new[] { "_playerName" }));
+            Assert.That(UnapprovedFields(typeof(RecordWithExtraField), "_playerName"), Is.Empty, "Explicit approval is honored.");
         }
 
         [Test]
@@ -112,6 +138,9 @@ namespace TFTAnalyzer.Tests.Reference
         [TestCase(typeof(GenericArgumentOnly), false)]
         [TestCase(typeof(LocalVariableOnly), false)]
         [TestCase(typeof(GenericArgumentOnlyInClosure), true)]
+        [TestCase(typeof(CatchClauseOnly), false)]
+        [TestCase(typeof(UsesAggregateMetricOnly), false)]
+        [TestCase(typeof(UsesPairwiseMetricOnly), false)]
         public void ScannerCatchesEachForbiddenReferenceShape(Type control, bool onlyInGeneratedTypes)
         {
             Assert.That(Scan(new[] { control }, ReferenceRule), Is.Not.Empty, control.Name);
@@ -148,6 +177,25 @@ namespace TFTAnalyzer.Tests.Reference.SeparationControls
         internal async Task<object> Make(AnalyzerStorePaths paths) { await Task.Yield(); return new ReferenceMatchStore(paths); }
     }
     internal sealed class CleanControl { internal int Add(int left, int right) => left + right; }
+    // The forbidden type appears only as a catch clause type (no exception variable, so no local).
+    internal sealed class CatchClauseOnly
+    {
+        internal int Make(string text)
+        {
+            try { return int.Parse(text); }
+            catch (AggregateGenerationLimitException) { return 0; }
+        }
+    }
+    internal sealed class UsesAggregateMetricOnly { internal Type Make() => typeof(AggregateMetric); }
+    internal sealed class UsesPairwiseMetricOnly { internal Type Make() => typeof(PairwiseMetric); }
+    // A record-shaped type with an allowlisted property plus an unapproved data field.
+    internal sealed class RecordWithExtraField
+    {
+#pragma warning disable 0169, 0649
+        private string _playerName;
+#pragma warning restore 0169, 0649
+        internal string Id { get; }
+    }
     // The forbidden type appears only as a generic method argument (not in its return or parameter types).
     internal sealed class GenericArgumentOnly
     {
