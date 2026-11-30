@@ -12,6 +12,8 @@
   - `region`·`tierBucket`을 기록과 선택 키에 넣는다.
   - CSV 입력 타입을 IL 금지 목록에 넣는다.
 - `AgentScripts/Invoke-AntigravityPlanningReview.py`: 로컬 검토에서 실패 경로의 대기도 20초가 되는 문제를 찾아, 성공 시 20초·실패 시 기존 4초로 고쳤다. 구문 파싱과 dry-run은 통과했다.
+- 기록 병합: [PR #42](https://github.com/Ghyeok/TFTDataAnalyzer/pull/42)(문서·기획 도구만 변경, 비중요 PR이라 CodeRabbit은 요청하지 않음). 로컬 검토를 마쳤고, `CLEAN`·`MERGEABLE`, 필수 체크·보호 규칙 없음, 의견 0을 확인했다. 검토한 head `592117b`와 일치할 때만 병합하도록 지정해 main `05ce85a`에 병합했다.
+- Notion: [12. 실제 경기 형태의 비식별 진단 도구](https://app.notion.com/p/41a55d93ee23817e8fc2d1d040968850) 끝에 "후속 기록 — 2단계 기획 완료, 승인 대기 · 2026.11.30"을 추가했다. 새 페이지는 구현 완료 때 만든다. 저장 후 다시 조회해 토글·표·링크를 확인했고, GitHub 링크 3개가 `05ce85a`에 있는 것도 확인했다.
 - 승인 범위: 기획까지. 2단계 구현과 실제 Riot API 호출은 미승인이다. 제품 코드 변경 없음, 실제 API 호출 없음.
 - 재개 시 첫 행동: 사용자에게 4판 승인 여부를 확인한다. 승인되면 개발 단계로 전환하고, 최신 main에서 짧은 경로의 격리 작업트리를 만들어 TODO 1~8을 TDD로 구현한다(TODO 9 문서·Notion은 병합 후).
 
